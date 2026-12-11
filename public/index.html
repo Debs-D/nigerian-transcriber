@@ -160,15 +160,18 @@
           </div>
         </div>
         <p id="result-warning" class="warning" hidden></p>
-        <div id="player-wrap" class="player-wrap" hidden></div>
         <div id="speaker-names" class="speaker-names" hidden>
           <span class="muted small">Name the speakers:</span>
           <div id="speaker-inputs" class="speaker-inputs"></div>
         </div>
         <div class="edit-tip">
           <p id="edit-tip" class="muted small">Click any text to correct it. Press <kbd>Esc</kbd> to pause or play; it goes back 2 seconds each time you resume.</p>
-          <span id="save-status" class="save-status small" aria-live="polite"></span>
         </div>
+      </div>
+      <!-- Stays pinned while scrolling, so the recording is always to hand without covering the text -->
+      <div class="player-bar">
+        <div id="player-wrap" class="player-wrap" hidden></div>
+        <span id="save-status" class="save-status small" aria-live="polite"></span>
       </div>
       <div id="clean-panel" class="card status-card clean-panel" hidden>
         <div id="clean-intro">
