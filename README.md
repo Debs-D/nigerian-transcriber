@@ -35,6 +35,6 @@ Transcription is done by **AssemblyAI**, using its most accurate model (`assembl
 
 ## Notes
 
-- Jobs are kept in server memory for 24 hours. If you refresh the page during processing, it picks up where it left off. Restarting the server forgets the jobs, but the transcripts remain in your AssemblyAI dashboard.
+- Jobs are saved in `data/jobs/` for 7 days, so restarting the server (or `npm run dev` reloading after a code change) doesn't lose them. Reloading the page during processing picks up where it left off, and reloading after it finishes shows the transcript again. The browser also keeps a copy of the last finished transcript, so it still shows if the server has lost the job. A job that was still uploading when the server restarted has to be uploaded again. After a reload, the user can add the recording again to play it and use the timestamps. Transcripts also remain in your AssemblyAI dashboard.
 - Uploaded files (and their compressed copies) are deleted from this server as soon as they have been sent to AssemblyAI.
 - If AssemblyAI renames or retires a model, set `SPEECH_MODELS` in `.env`. If the API rejects the configured models, the app automatically retries with the account's default model.

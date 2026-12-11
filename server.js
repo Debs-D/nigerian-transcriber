@@ -29,7 +29,9 @@ const ALLOWED_EXTS = new Set([
   '.webm', '.mov', '.mkv', '.wma', '.amr', '.3gp', '.avi',
 ]);
 const MAX_UPLOAD_BYTES = 6 * 1024 ** 3; // 6 GB — enough for a 2-hour HD video
-const JOB_TTL_MS = 24 * 60 * 60 * 1000;
+const JOB_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const JOBS_DIR = path.join(__dirname, 'data', 'jobs');
+fs.mkdirSync(JOBS_DIR, { recursive: true });
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -53,6 +55,57 @@ const upload = multer({
 
 /** @type {Map<string, any>} */
 const jobs = new Map();
+
+// ---------- job persistence ----------
+// Jobs are saved to data/jobs/<id>.json so a server restart (or a deploy, or
+// `npm run dev` reloading after a code change) doesn't lose anyone's transcript.
+const jobFile = (id) => path.join(JOBS_DIR, `${id}.json`);
+const ID_RE = /^[0-9a-f-]{36}$/;
+
+function saveJob(job) {
+  const { id, fileName, status, error, warnings, transcriptId, result, createdAt, clean } = job;
+  const data = {
+    id, fileName, status, error, warnings, transcriptId, result, createdAt,
+    clean: clean ? { status: clean.status, error: clean.error, result: clean.result } : null,
+  };
+  // Serialise writes per job, writing to a temp file first so a crash never leaves half a file.
+  job.saving = (job.saving || Promise.resolve()).then(async () => {
+    const tmp = `${jobFile(id)}.${process.pid}.tmp`;
+    await fsp.writeFile(tmp, JSON.stringify(data));
+    await fsp.rename(tmp, jobFile(id));
+  }).catch((err) => console.error(`[job ${id}] could not be saved:`, err.message));
+  return job.saving;
+}
+
+function loadJobs() {
+  const cutoff = Date.now() - JOB_TTL_MS;
+  for (const name of fs.readdirSync(JOBS_DIR)) {
+    const full = path.join(JOBS_DIR, name);
+    if (!name.endsWith('.json')) { fs.rmSync(full, { force: true }); continue; } // stale temp files
+    try {
+      const job = JSON.parse(fs.readFileSync(full, 'utf8'));
+      if (!ID_RE.test(job.id) || job.createdAt < cutoff) { fs.rmSync(full, { force: true }); continue; }
+      let changed = false;
+      // Interrupted before the audio reached the transcription service: the upload is gone.
+      if (!job.transcriptId && !['completed', 'error'].includes(job.status)) {
+        Object.assign(job, { status: 'error', error: 'The server restarted while your file was being uploaded. Please upload it again.' });
+        changed = true;
+      }
+      // An unfinished clean version can't resume; let the user start it again.
+      if (job.clean?.status === 'processing') {
+        job.clean = { status: 'error', error: 'Making the clean version was interrupted. Please try again.', result: null };
+        changed = true;
+      }
+      if (job.clean) job.clean.progress = { done: 0, total: 0 };
+      jobs.set(job.id, job);
+      if (changed) saveJob(job);
+    } catch (err) {
+      console.warn(`Skipping unreadable job file ${name}: ${err.message}`);
+    }
+  }
+  if (jobs.size) console.log(`  Restored ${jobs.size} saved transcription${jobs.size === 1 ? '' : 's'}.`);
+}
+loadJobs();
 
 function parseKeyterms(raw) {
   if (!raw) return [];
@@ -98,11 +151,13 @@ async function processJob(job, file, options) {
     const { transcript, warnings } = await submitTranscript(API_KEY, { audioUrl, ...options });
     job.transcriptId = transcript.id;
     job.warnings.push(...warnings);
+    saveJob(job);
     console.log(`[job ${job.id}] submitted transcript ${transcript.id} for "${job.fileName}"`);
   } catch (err) {
     console.error(`[job ${job.id}] failed:`, err);
     job.status = 'error';
     job.error = err.userFacing || err.status ? err.message : 'Something went wrong while preparing your file. Please try again.';
+    saveJob(job);
   } finally {
     await removeQuietly(toDelete);
   }
@@ -117,10 +172,12 @@ async function refreshJob(job) {
       if (t.status === 'completed') {
         job.result = buildSegments(t);
         job.status = 'completed';
+        saveJob(job);
         console.log(`[job ${job.id}] completed (${job.result.wordCount} words, model: ${job.result.model ?? 'n/a'})`);
       } else if (t.status === 'error') {
         job.status = 'error';
         job.error = t.error || 'The transcription service could not process this file.';
+        saveJob(job);
       } else {
         job.status = t.status; // queued | processing
       }
@@ -151,6 +208,7 @@ app.post('/api/transcribe', upload.single('file'), (req, res) => {
     createdAt: Date.now(),
   };
   jobs.set(job.id, job);
+  saveJob(job);
   processJob(job, req.file, {
     speakers: parseSpeakers(req.body.speakers),
     keyterms: parseKeyterms(req.body.keyterms),
@@ -161,7 +219,7 @@ app.post('/api/transcribe', upload.single('file'), (req, res) => {
 
 app.get('/api/jobs/:id', async (req, res) => {
   const job = jobs.get(req.params.id);
-  if (!job) throw new HttpError(404, 'This transcription was not found. It may have expired or the server was restarted.');
+  if (!job) throw new HttpError(404, 'This transcription was not found. It may have expired.');
   await refreshJob(job);
   res.json({
     id: job.id,
@@ -185,14 +243,14 @@ function publicClean(clean) {
 
 app.get('/api/jobs/:id/clean', (req, res) => {
   const job = jobs.get(req.params.id);
-  if (!job) throw new HttpError(404, 'This transcription was not found. It may have expired or the server was restarted.');
+  if (!job) throw new HttpError(404, 'This transcription was not found. It may have expired.');
   res.json({ clean: publicClean(job.clean) });
 });
 
 // Start (or restart after an error) the shorter, cleaned-up version of a finished transcript.
 app.post('/api/jobs/:id/clean', (req, res) => {
   const job = jobs.get(req.params.id);
-  if (!job) throw new HttpError(404, 'This transcription was not found. It may have expired or the server was restarted.');
+  if (!job) throw new HttpError(404, 'This transcription was not found. It may have expired.');
   if (job.status !== 'completed') throw new HttpError(409, 'The transcript is not ready yet.');
   if (!cleanVersionAvailable()) {
     throw new HttpError(503, 'The clean version is not available on this server.');
@@ -204,12 +262,14 @@ app.post('/api/jobs/:id/clean', (req, res) => {
       .then((result) => {
         clean.result = result;
         clean.status = 'completed';
+        saveJob(job);
         console.log(`[job ${job.id}] clean version ready (${result.wordCount} words, from ${job.result.wordCount})`);
       })
       .catch((err) => {
         console.error(`[job ${job.id}] clean version failed:`, err);
         clean.status = 'error';
         clean.error = err.userFacing ? err.message : 'Something went wrong while making the clean version. Please try again.';
+        saveJob(job);
       });
   }
   res.status(202).json({ clean: publicClean(job.clean) });
@@ -242,7 +302,12 @@ app.use((err, _req, res, _next) => {
 // Forget old jobs (the transcript itself stays in your AssemblyAI account).
 setInterval(() => {
   const cutoff = Date.now() - JOB_TTL_MS;
-  for (const [id, job] of jobs) if (job.createdAt < cutoff) jobs.delete(id);
+  for (const [id, job] of jobs) {
+    if (job.createdAt < cutoff) {
+      jobs.delete(id);
+      fsp.rm(jobFile(id), { force: true }).catch(() => {});
+    }
+  }
 }, 60 * 60 * 1000).unref();
 
 const server = app.listen(PORT, () => {
