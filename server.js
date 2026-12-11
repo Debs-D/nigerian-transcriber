@@ -275,6 +275,24 @@ app.post('/api/jobs/:id/clean', (req, res) => {
   res.status(202).json({ clean: publicClean(job.clean) });
 });
 
+// Save corrections the user typed into the transcript (full or clean version).
+app.post('/api/jobs/:id/edits', express.json({ limit: '2mb' }), (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) throw new HttpError(404, 'This transcription was not found. It may have expired.');
+  const edits = req.body?.edits;
+  if (!Array.isArray(edits) || edits.length > 5000) throw new HttpError(400, 'Invalid edits.');
+  let applied = 0;
+  for (const e of edits) {
+    const segments = e?.version === 'clean' ? job.clean?.result?.segments : job.result?.segments;
+    const seg = Number.isInteger(e?.index) && e.index >= 0 ? segments?.[e.index] : null;
+    if (!seg || typeof e.text !== 'string' || e.text.length > 100_000) continue;
+    seg.text = e.text;
+    applied++;
+  }
+  if (applied) saveJob(job);
+  res.json({ applied });
+});
+
 app.post('/api/export/docx', express.json({ limit: '20mb' }), async (req, res) => {
   const { title, subtitle, segments, speakerNames, timestamps } = req.body || {};
   if (!Array.isArray(segments)) throw new HttpError(400, 'No transcript to export.');

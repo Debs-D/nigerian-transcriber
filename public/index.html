@@ -165,6 +165,10 @@
           <span class="muted small">Name the speakers:</span>
           <div id="speaker-inputs" class="speaker-inputs"></div>
         </div>
+        <div class="edit-tip">
+          <p id="edit-tip" class="muted small">Click any text to correct it. Press <kbd>Esc</kbd> to pause or play; it goes back 2 seconds each time you resume.</p>
+          <span id="save-status" class="save-status small" aria-live="polite"></span>
+        </div>
       </div>
       <div id="clean-panel" class="card status-card clean-panel" hidden>
         <div id="clean-intro">
@@ -179,7 +183,7 @@
         </div>
         <p id="clean-error" class="error" hidden></p>
       </div>
-      <article id="transcript" class="card transcript"></article>
+      <article id="transcript" class="card transcript" aria-describedby="edit-tip"></article>
     </section>
   </main>
 

@@ -276,6 +276,13 @@ select:focus, textarea:focus, input[type="text"]:focus {
 .clean-panel .btn { margin-top: 20px; }
 .clean-panel .error { margin: 14px auto 0; }
 .player-wrap { margin-top: 16px; }
+.result-top .btn { white-space: nowrap; flex: none; }
+.edit-tip { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.save-status { color: var(--accent); font-weight: 500; }
+kbd { font: 600 12px var(--mono); padding: 1px 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); color: var(--text); }
+.seg .text[contenteditable] { border-radius: 6px; padding: 2px 6px; margin-left: -6px; margin-right: -6px; cursor: text; transition: background .15s, box-shadow .15s; }
+.seg .text[contenteditable]:hover { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+.seg .text[contenteditable]:focus { outline: none; background: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
 .reattach { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--bg); border: 1px dashed var(--border-strong); border-radius: 12px; }
 .reattach .btn { padding: 7px 14px; font-size: 14px; }
 .player-wrap audio { width: 100%; height: 40px; }
