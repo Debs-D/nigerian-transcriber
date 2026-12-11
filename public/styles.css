@@ -254,7 +254,22 @@ select:focus, textarea:focus, input[type="text"]:focus {
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
 #result-view { display: flex; flex-direction: column; gap: 16px; }
-.result-head { position: sticky; top: 76px; z-index: 5; padding: 22px 24px; }
+.result-head { padding: 22px 24px; }
+/* On the transcript screen only the slim player bar stays pinned, leaving the screen for reading. */
+body:not([data-view="upload-view"]) .topbar { position: static; }
+.player-bar {
+  position: sticky; top: 8px; z-index: 6;
+  display: flex; align-items: center; gap: 14px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+  padding: 8px 14px;
+}
+.player-bar:not(:has(.player-wrap:not([hidden]))):has(.save-status:empty) { display: none; }
+.player-bar .player-wrap { flex: 1; min-width: 0; margin: 0; }
+.player-bar .save-status { white-space: nowrap; flex: none; }
+.player-bar .save-status:empty { display: none; }
+.player-bar .reattach { padding: 6px 4px; border: 0; background: none; }
 .result-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .result-title { min-width: 0; }
 .result-title .eyebrow { margin-bottom: 4px; }
@@ -275,16 +290,25 @@ select:focus, textarea:focus, input[type="text"]:focus {
 .clean-panel h2 { margin-bottom: 10px; }
 .clean-panel .btn { margin-top: 20px; }
 .clean-panel .error { margin: 14px auto 0; }
-.player-wrap { margin-top: 16px; }
+.player-wrap { margin-top: 0; }
+.result-top .btn { white-space: nowrap; flex: none; }
+.edit-tip { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.save-status { color: var(--accent); font-weight: 500; }
+kbd { font: 600 12px var(--mono); padding: 1px 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); color: var(--text); }
+.seg .text[contenteditable] { border-radius: 6px; padding: 2px 6px; margin-left: -6px; margin-right: -6px; cursor: text; transition: background .15s, box-shadow .15s; }
+.seg .text[contenteditable]:hover { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); }
+.seg .text[contenteditable]:focus { outline: none; background: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
+.reattach { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; background: var(--bg); border: 1px dashed var(--border-strong); border-radius: 12px; }
+.reattach .btn { padding: 7px 14px; font-size: 14px; }
 .player-wrap audio { width: 100%; height: 40px; }
-.player-wrap video { width: 100%; max-height: 220px; background: #000; border-radius: 10px; }
-.speaker-names { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.player-wrap video { width: 100%; max-height: 150px; background: #000; border-radius: 10px; }
+.speaker-names { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .speaker-inputs { display: flex; flex-wrap: wrap; gap: 8px; }
 .speaker-inputs input { width: 160px; padding: 7px 10px; font-size: 14px; }
 
 /* transcript segments (also used in the sample) */
 .transcript { padding: 16px 28px 28px; }
-.seg { display: grid; grid-template-columns: 82px 1fr; gap: 0 16px; padding: 10px 10px; border-radius: 10px; scroll-margin-top: 300px; }
+.seg { display: grid; grid-template-columns: 82px 1fr; gap: 0 16px; padding: 10px 10px; border-radius: 10px; scroll-margin-top: 90px; scroll-margin-bottom: 40px; }
 .seg.active { background: var(--highlight); }
 .seg .ts {
   font: 500 13px/1.6 var(--mono); color: var(--accent);

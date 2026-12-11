@@ -5,6 +5,7 @@
   const ALLOWED = ['mp3', 'wav', 'm4a', 'mp4', 'aac', 'ogg', 'oga', 'opus', 'flac', 'webm', 'mov', 'mkv', 'wma', 'amr', '3gp', 'avi'];
   const VIDEO = ['mp4', 'mov', 'mkv', 'webm', '3gp', 'avi'];
   const STORAGE_KEY = 'transcriber.activeJob';
+  const CACHE_KEY = 'transcriber.lastResult'; // finished transcript, so a reload never loses it
 
   const state = {
     file: null,
@@ -157,6 +158,7 @@
       try { data = JSON.parse(xhr.responseText); } catch {}
       if (xhr.status >= 200 && xhr.status < 300 && data.jobId) {
         state.jobId = data.jobId;
+        saveMedia(data.jobId, state.file);
         store(() => localStorage.setItem(STORAGE_KEY, JSON.stringify({ jobId: data.jobId, fileName: state.fileName, startedAt: state.startedAt })));
         setProgress('Preparing audio…', '', null);
         poll();
@@ -181,6 +183,8 @@
       const res = await fetch(`/api/jobs/${encodeURIComponent(state.jobId)}`);
       const data = await res.json().catch(() => ({}));
       if (res.status === 404) {
+        const cached = readCache(state.jobId);
+        if (cached) return renderResult(cached);
         store(() => localStorage.removeItem(STORAGE_KEY));
         return fail(data.error || 'This transcription could not be found.');
       }
@@ -238,7 +242,9 @@
     clearInterval(elapsedTimer);
     const r = data.result;
     state.result = r;
+    state.jobId = data.id || state.jobId;
     state.fileName = data.fileName || state.fileName;
+    state.warnings = data.warnings || [];
     state.speakerNames = store(() => JSON.parse(localStorage.getItem(`transcriber.names.${data.id}`))) || {};
 
     state.cleanAvailable = Boolean(data.cleanAvailable);
@@ -257,7 +263,142 @@
     renderSpeakerInputs();
     show('result-view');
     setView('full');
+    saveCache();
     if (state.clean?.status === 'processing') pollClean();
+    if (!state.file) restoreMedia(state.jobId);
+  }
+
+  // ---------- recording kept in this browser (IndexedDB), so playback survives a reload ----------
+  function openMediaDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('transcriber', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('media');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function mediaTx(mode, fn) {
+    const db = await openMediaDb();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction('media', mode);
+        const out = fn(tx.objectStore('media'));
+        tx.oncomplete = () => resolve(out?.result);
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+  async function saveMedia(jobId, file) {
+    if (!jobId || !file || !window.indexedDB) return;
+    try {
+      // Keep only the latest recording, to stay well within the browser's storage.
+      await mediaTx('readwrite', (st) => { st.clear(); st.put({ file, name: file.name, type: file.type }, jobId); });
+    } catch (e) {
+      console.warn('Could not keep the recording in this browser:', e);
+    }
+  }
+  async function restoreMedia(jobId) {
+    if (!jobId || !window.indexedDB) return;
+    try {
+      const rec = await mediaTx('readonly', (st) => st.get(jobId));
+      if (!rec?.file || jobId !== state.jobId || state.file) return;
+      state.file = rec.file instanceof File ? rec.file : new File([rec.file], rec.name, { type: rec.type });
+      renderPlayer();
+      if (!$('transcript').hidden) renderTranscript();
+    } catch (e) {
+      console.warn('Could not load the saved recording:', e);
+    }
+  }
+  function forgetMedia() {
+    if (window.indexedDB) mediaTx('readwrite', (st) => st.clear()).catch(() => {});
+  }
+
+  // ---------- editing ----------
+  const pendingEdits = new Map(); // "version:index" -> text
+  let editTimer;
+  function onEdit(seg, index, el) {
+    seg.text = el.innerText.replace(/\n+$/, '');
+    pendingEdits.set(`${state.view}:${index}`, seg.text);
+    setSaveStatus('Saving…');
+    clearTimeout(editTimer);
+    editTimer = setTimeout(flushEdits, 700);
+  }
+  async function flushEdits() {
+    clearTimeout(editTimer);
+    saveCache();
+    const jobId = state.jobId;
+    const edits = [...pendingEdits].map(([key, text]) => {
+      const [version, index] = key.split(':');
+      return { version, index: Number(index), text };
+    });
+    pendingEdits.clear();
+    if (!edits.length) return;
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/edits`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ edits }),
+      });
+      // A missing job on the server is fine: the copy in this browser has the edits.
+      if (!res.ok && res.status !== 404) throw new Error();
+      setSaveStatus('All changes saved');
+    } catch {
+      setSaveStatus('Saved in this browser');
+    }
+  }
+  function setSaveStatus(text) { $('save-status').textContent = text; }
+  window.addEventListener('beforeunload', () => { if (pendingEdits.size) flushEdits(); });
+
+  // Esc pauses and plays the recording, from anywhere (including while typing a correction).
+  // Resuming goes back 2 seconds so you hear the words again.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !state.media || $('result-view').hidden) return;
+    e.preventDefault();
+    const m = state.media;
+    if (m.paused) {
+      m.currentTime = Math.max(0, m.currentTime - 2);
+      m.play().catch(() => {});
+    } else {
+      m.pause();
+    }
+  });
+
+  // ---------- browser copy of the finished transcript ----------
+  function saveCache() {
+    if (!state.result || !state.jobId) return;
+    const clean = state.clean?.status === 'completed' ? state.clean : null;
+    store(() => localStorage.setItem(CACHE_KEY, JSON.stringify({
+      id: state.jobId,
+      fileName: state.fileName,
+      warnings: state.warnings,
+      cleanAvailable: state.cleanAvailable,
+      result: state.result,
+      clean,
+    })));
+  }
+  function readCache(jobId) {
+    const c = store(() => JSON.parse(localStorage.getItem(CACHE_KEY)));
+    return c && c.id === jobId && c.result ? c : null;
+  }
+
+  /** After showing the browser copy, quietly pick up anything newer from the server (e.g. a finished clean version). */
+  async function syncWithServer() {
+    const jobId = state.jobId;
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+      if (!res.ok || jobId !== state.jobId) return;
+      const data = await res.json();
+      if (data.status !== 'completed') return;
+      state.cleanAvailable = Boolean(data.cleanAvailable);
+      if (data.clean && state.clean?.status !== 'completed') state.clean = data.clean;
+      setView(state.view);
+      saveCache();
+      if (state.clean?.status === 'processing') pollClean();
+    } catch {
+      // offline or server down: the browser copy is enough
+    }
   }
 
   function renderMeta() {
@@ -342,14 +483,46 @@
     }
     if (state.view === 'clean') setView('clean');
     if (state.clean?.status === 'processing') state.cleanTimer = setTimeout(pollClean, 3000);
-    else if (state.clean?.status === 'completed' && state.view !== 'clean') toast('Clean version is ready');
+    else if (state.clean?.status === 'completed') {
+      saveCache();
+      if (state.view !== 'clean') toast('Clean version is ready');
+    }
   }
 
   function renderPlayer() {
     const wrap = $('player-wrap');
     wrap.replaceChildren();
     state.media = null;
-    if (!state.file) { wrap.hidden = true; return; }
+    if (!state.file) {
+      // After a reload the browser no longer has the file; let the user pick it again to play along.
+      const row = document.createElement('div');
+      row.className = 'reattach';
+      const note = document.createElement('span');
+      note.className = 'muted small';
+      note.textContent = 'To play the recording here and click timestamps, add the file again. It stays on your device.';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn small-btn';
+      btn.textContent = 'Add recording';
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = fileInput.accept;
+      input.hidden = true;
+      btn.addEventListener('click', () => input.click());
+      input.addEventListener('change', () => {
+        const f = input.files[0];
+        if (!f) return;
+        if (!ALLOWED.includes(ext(f.name))) return toast('That isn\'t a supported audio or video file');
+        state.file = f;
+        saveMedia(state.jobId, f);
+        renderPlayer();
+        if (!$('transcript').hidden) renderTranscript();
+      });
+      row.append(note, btn, input);
+      wrap.append(row);
+      wrap.hidden = false;
+      return;
+    }
     if (!state.mediaUrl) state.mediaUrl = URL.createObjectURL(state.file);
     const el = document.createElement(VIDEO.includes(ext(state.file.name)) ? 'video' : 'audio');
     el.controls = true;
@@ -419,6 +592,15 @@
       const p = document.createElement('p');
       p.className = 'text';
       p.textContent = seg.text;
+      try { p.contentEditable = 'plaintext-only'; } catch { p.contentEditable = 'true'; }
+      p.spellcheck = true;
+      p.addEventListener('input', () => onEdit(seg, i, p));
+      p.addEventListener('blur', () => { if (pendingEdits.size) flushEdits(); });
+      p.addEventListener('paste', (e) => {
+        if (p.contentEditable === 'plaintext-only') return;
+        e.preventDefault();
+        document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+      });
       row.append(p);
       frag.append(row);
     });
@@ -441,7 +623,8 @@
     if (idx >= 0) {
       const row = root.querySelector(`.seg[data-index="${idx}"]`);
       row?.classList.add('active');
-      if (state.media && !state.media.paused) row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const typing = root.contains(document.activeElement);
+      if (state.media && !state.media.paused && !typing) row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
   }
 
@@ -515,6 +698,10 @@
     clearTimeout(state.cleanTimer);
     clearInterval(elapsedTimer);
     store(() => localStorage.removeItem(STORAGE_KEY));
+    store(() => localStorage.removeItem(CACHE_KEY));
+    forgetMedia();
+    pendingEdits.clear();
+    clearTimeout(editTimer);
     if (state.media) state.media.pause();
     if (state.mediaUrl) URL.revokeObjectURL(state.mediaUrl);
     Object.assign(state, { jobId: null, result: null, mediaUrl: null, media: null, speakerNames: {}, activeSeg: -1, view: 'full', clean: null });
@@ -542,9 +729,15 @@
     state.jobId = saved.jobId;
     state.fileName = saved.fileName || '';
     state.startedAt = saved.startedAt || Date.now();
-    setProgress('Checking your transcription…', '', null);
-    show('progress-view');
-    startElapsedTimer();
-    poll();
+    const cached = readCache(saved.jobId);
+    if (cached) {
+      renderResult(cached);
+      syncWithServer();
+    } else {
+      setProgress('Checking your transcription…', '', null);
+      show('progress-view');
+      startElapsedTimer();
+      poll();
+    }
   }
 })();
