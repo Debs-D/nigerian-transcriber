@@ -3,118 +3,178 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Transcriber</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23137a55'/><path d='M9 13v6M13 10v12M17 8v16M21 11v10M25 14v4' stroke='white' stroke-width='2.4' stroke-linecap='round'/></svg>" />
+  <title>Verbatim · Accurate transcripts for Nigerian English</title>
+  <meta name="description" content="Upload a sermon, interview, meeting or lecture and get a word-for-word transcript with speaker names, timestamps and Word export. Built for Nigerian voices, names and places." />
+  <meta property="og:title" content="Verbatim · Accurate transcripts for Nigerian English" />
+  <meta property="og:description" content="Word-for-word transcripts of Nigerian speech, with speakers, timestamps and Word export." />
+  <meta name="theme-color" content="#0e5a3f" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e5a3f'/><path d='M9 13v6M13 10v12M17 8v16M21 11v10M25 14v4' stroke='white' stroke-width='2.4' stroke-linecap='round'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body data-view="upload-view">
   <header class="topbar">
-    <div class="brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 13v6M13 10v12M17 8v16M21 11v10M25 14v4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-      <span>Transcriber</span>
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#" id="brand-link" aria-label="Verbatim home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 13v6M13 10v12M17 8v16M21 11v10M25 14v4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+        <span>Verbatim</span>
+      </a>
+      <nav class="nav marketing" aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#uses">Who it's for</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="btn primary small-btn marketing" href="#tool" data-focus-tool>Transcribe a file</a>
     </div>
   </header>
 
-  <main>
-    <!-- 1. Upload -->
-    <section id="upload-view" class="card">
-      <h1>Turn recordings into text</h1>
-      <p class="lead">Upload audio or video up to 2 hours long. You'll get a word-for-word transcript with speakers and timestamps.</p>
-
-      <label id="dropzone" class="dropzone" tabindex="0">
-        <input id="file-input" type="file" accept=".mp3,.wav,.m4a,.mp4,.aac,.ogg,.opus,.flac,.webm,.mov,.mkv,.wma,.amr,.3gp,audio/*,video/*" hidden />
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <strong>Drop a file here or <u>browse</u></strong>
-        <span class="muted">MP3, WAV, M4A, MP4 and other common formats</span>
-      </label>
-
-      <div id="file-card" class="file-card" hidden>
-        <div class="file-icon" aria-hidden="true">♪</div>
-        <div class="file-meta">
-          <div id="file-name" class="file-name"></div>
-          <div id="file-details" class="muted"></div>
-        </div>
-        <button id="file-clear" class="icon-btn" type="button" aria-label="Remove file">✕</button>
+  <!-- ================= HERO + TOOL ================= -->
+  <section class="hero" id="top">
+    <div class="wrap hero-grid">
+      <div class="hero-copy marketing">
+        <p class="eyebrow">Built for Nigerian English</p>
+        <h1>Transcripts that get Nigerian voices right.</h1>
+        <p class="hero-lead">Upload a sermon, interview, meeting or lecture. In a few minutes you get every word, who said it and when, ready to edit in Word.</p>
+        <ul class="ticks">
+          <li>Names like Chukwuemeka and Ogbomosho spelt correctly</li>
+          <li>Each speaker labelled, with timestamps you can click</li>
+          <li>Recordings of two hours or more</li>
+          <li>Download as Word or plain text</li>
+        </ul>
       </div>
 
-      <div class="options">
-        <div class="field">
-          <label for="speakers">Number of speakers</label>
-          <select id="speakers">
-            <option value="auto" selected>Detect automatically</option>
-            <option value="1">1 (no speaker labels)</option>
-            <option value="2">2</option><option value="3">3</option><option value="4">4</option>
-            <option value="5">5</option><option value="6">6</option><option value="7">7</option>
-            <option value="8">8</option><option value="9">9</option><option value="10">10</option>
-          </select>
-        </div>
-        <div class="field">
-          <label class="check">
-            <input id="verbatim" type="checkbox" checked />
-            <span>Keep filler words <span class="muted">(um, uh, false starts)</span></span>
+      <!-- 1. Upload -->
+      <div id="tool" class="tool-col">
+        <section id="upload-view" class="card tool-card" aria-labelledby="tool-title">
+          <div class="tool-head">
+            <h2 id="tool-title">Transcribe a recording</h2>
+            <p class="muted small">Audio or video, up to 2 hours or more</p>
+          </div>
+
+          <label id="dropzone" class="dropzone" tabindex="0">
+            <input id="file-input" type="file" accept=".mp3,.wav,.m4a,.mp4,.aac,.ogg,.opus,.flac,.webm,.mov,.mkv,.wma,.amr,.3gp,audio/*,video/*" hidden />
+            <span class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 15V4m0 0-4 4m4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <strong>Drop your file here, or <u>choose a file</u></strong>
+            <span class="muted small">MP3, WAV, M4A, MP4, voice notes and other common formats</span>
           </label>
-        </div>
-        <div class="field full">
-          <label for="keyterms">Names &amp; terms <span class="muted">(optional, improves accuracy)</span></label>
-          <textarea id="keyterms" rows="2" placeholder="e.g. Oluwaseun Adebayo, Chukwuemeka, Ikeja, Ogbomosho, NYSC, JAMB, Lekki-Epe Expressway"></textarea>
-          <small class="muted">People, places, organisations or jargon in the recording. Separate with commas or new lines.</small>
-        </div>
+
+          <div id="file-card" class="file-card" hidden>
+            <div class="file-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="file-meta">
+              <div id="file-name" class="file-name"></div>
+              <div id="file-details" class="muted small"></div>
+            </div>
+            <button id="file-clear" class="icon-btn" type="button" aria-label="Remove file">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+
+          <div class="options">
+            <div class="field">
+              <label for="speakers">How many people speak?</label>
+              <select id="speakers" aria-describedby="speakers-help">
+                <option value="auto" selected>Not sure, detect it for me</option>
+                <option value="1">1 person (sermon, lecture, voice note)</option>
+                <option value="2">2 people (interview, phone call)</option>
+                <option value="3">3 people</option><option value="4">4 people</option>
+                <option value="5">5 people</option><option value="6">6 people</option><option value="7">7 people</option>
+                <option value="8">8 people</option><option value="9">9 people</option><option value="10">10 people</option>
+              </select>
+              <small id="speakers-help" class="muted">Used to label who said what. Choosing the exact number helps when voices sound alike.</small>
+            </div>
+
+            <div class="field">
+              <label for="keyterms">Names and special words <span class="optional">Optional</span></label>
+              <textarea id="keyterms" rows="2" aria-describedby="keyterms-help" placeholder="e.g. Pastor Adeboye, Oluwaseun, Ikeja, NYSC, JAMB"></textarea>
+              <small id="keyterms-help" class="muted">List names, places, organisations or abbreviations you expect to hear, separated by commas. They'll be spelt exactly as you type them.</small>
+            </div>
+
+            <label class="switch">
+              <input id="verbatim" type="checkbox" checked />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>
+                <strong>Keep every word</strong>
+                <span class="muted small block">Includes "um", "uh" and false starts. Turn off for a tidier read.</span>
+              </span>
+            </label>
+          </div>
+
+          <p id="upload-error" class="error" hidden></p>
+          <button id="start-btn" class="btn primary block" type="button" disabled>Start transcription</button>
+          <p class="fine-print">Your file is deleted from our server once it has been processed.</p>
+        </section>
       </div>
+    </div>
+  </section>
 
-      <p id="upload-error" class="error" hidden></p>
-      <button id="start-btn" class="btn primary block" type="button" disabled>Transcribe</button>
-    </section>
-
+  <!-- ================= APP VIEWS (progress / error / result) ================= -->
+  <main id="app" class="wrap app">
     <!-- 2. Progress -->
-    <section id="progress-view" class="card center" hidden>
+    <section id="progress-view" class="card status-card" hidden>
       <div class="spinner" aria-hidden="true"></div>
       <h2 id="progress-title">Uploading…</h2>
       <p id="progress-detail" class="muted"></p>
       <div class="bar"><div id="progress-bar" class="bar-fill"></div></div>
       <p class="muted small" id="progress-elapsed"></p>
-      <p class="muted small">You can leave this tab open. A 2-hour recording usually takes a few minutes.</p>
+      <p class="muted small">Keep this tab open. A 2-hour recording usually takes a few minutes. If you close it by mistake, open this page again and we'll pick up where we left off.</p>
     </section>
 
     <!-- 3. Error -->
-    <section id="error-view" class="card center" hidden>
-      <h2>Transcription failed</h2>
+    <section id="error-view" class="card status-card" hidden>
+      <div class="status-icon danger" aria-hidden="true">!</div>
+      <h2>We couldn't finish this transcription</h2>
       <p id="error-message" class="error"></p>
-      <button id="retry-btn" class="btn primary" type="button">Start over</button>
+      <button id="retry-btn" class="btn primary" type="button">Try another file</button>
     </section>
 
     <!-- 4. Result -->
     <section id="result-view" hidden>
       <div class="result-head card">
-        <div class="result-title">
-          <h2 id="result-name"></h2>
-          <p id="result-meta" class="muted"></p>
+        <div class="result-top">
+          <div class="result-title">
+            <p class="eyebrow">Transcript ready</p>
+            <h2 id="result-name"></h2>
+            <p id="result-meta" class="muted"></p>
+          </div>
+          <button id="new-btn" class="btn ghost" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            New transcription
+          </button>
         </div>
-        <div id="version-tabs" class="tabs" role="tablist" aria-label="Transcript version">
-          <button id="tab-full" class="tab" type="button" role="tab" aria-selected="true">Full transcript</button>
-          <button id="tab-clean" class="tab" type="button" role="tab" aria-selected="false">Shorter, clean version</button>
-        </div>
-        <div class="actions">
-          <button id="copy-btn" class="btn" type="button">Copy</button>
-          <button id="txt-btn" class="btn" type="button">Download TXT</button>
-          <button id="docx-btn" class="btn" type="button">Download DOCX</button>
-          <button id="new-btn" class="btn ghost" type="button">New transcription</button>
+        <div class="result-bar">
+          <div id="version-tabs" class="tabs" role="tablist" aria-label="Transcript version">
+            <button id="tab-full" class="tab" type="button" role="tab" aria-selected="true">Full transcript</button>
+            <button id="tab-clean" class="tab" type="button" role="tab" aria-selected="false">Clean version</button>
+          </div>
+          <div class="actions">
+            <button id="copy-btn" class="btn" type="button">Copy</button>
+            <button id="txt-btn" class="btn" type="button">Text file</button>
+            <button id="docx-btn" class="btn primary" type="button">Download Word</button>
+          </div>
         </div>
         <p id="result-warning" class="warning" hidden></p>
         <div id="player-wrap" class="player-wrap" hidden></div>
         <div id="speaker-names" class="speaker-names" hidden>
-          <span class="muted small">Rename speakers:</span>
+          <span class="muted small">Name the speakers:</span>
           <div id="speaker-inputs" class="speaker-inputs"></div>
         </div>
       </div>
-      <div id="clean-panel" class="card center clean-panel" hidden>
+      <div id="clean-panel" class="card status-card clean-panel" hidden>
         <div id="clean-intro">
-          <h2>Shorter, clean version</h2>
-          <p class="muted">Keeps the whole message: every point, explanation, example, illustration and Bible reference, in the speaker's own voice. Removes filler words, repeated statements and phrases that add nothing. It is not a summary.</p>
+          <h2>A shorter, easier-to-read version</h2>
+          <p class="muted">We remove filler words, repetition and phrases that add nothing, and keep everything else: every point, example, story and Bible reference, in the speaker's own words. It is an edit, not a summary.</p>
           <button id="clean-start" class="btn primary" type="button">Create clean version</button>
         </div>
         <div id="clean-working" hidden>
           <div class="spinner" aria-hidden="true"></div>
-          <h2>Cleaning up the transcript…</h2>
+          <h2>Tidying up the transcript…</h2>
           <p id="clean-progress" class="muted">This usually takes a minute or two.</p>
         </div>
         <p id="clean-error" class="error" hidden></p>
@@ -122,6 +182,182 @@
       <article id="transcript" class="card transcript"></article>
     </section>
   </main>
+
+  <!-- ================= MARKETING ================= -->
+  <div class="marketing">
+    <!-- Sample -->
+    <section class="section sample-section">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">What you get</p>
+          <h2>A clean, readable transcript, not a wall of text</h2>
+          <p class="muted">Paragraphs, speaker names and timestamps are added for you. Click any timestamp to hear that moment again.</p>
+        </div>
+        <figure class="sample card" aria-label="Example transcript">
+          <div class="sample-bar">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            <span class="sample-file">Youth conference panel.mp3 · 1 h 12 min · 3 speakers</span>
+          </div>
+          <div class="sample-body">
+            <div class="seg has-speaker"><span class="ts">00:14:02</span><div class="speaker">Mrs Okonkwo</div><p class="text">When I finished NYSC in Ogbomosho, I didn't have a plan. I just knew I wanted to teach, so I started with three children in my sitting room.</p></div>
+            <div class="seg has-speaker active"><span class="ts">00:14:31</span><div class="speaker">Tunde Bakare</div><p class="text">And how did that become a school with, what, four hundred students now?</p></div>
+            <div class="seg has-speaker"><span class="ts">00:14:38</span><div class="speaker">Mrs Okonkwo</div><p class="text">Slowly. Parents talk. By the second year we moved to a shop in Ikeja, and Chukwuemeka, my first student, now teaches there.</p></div>
+          </div>
+          <figcaption class="muted small">Illustration of the layout. Names and words are spelt as you list them before you start.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section class="section" id="how">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2>Three steps, a few minutes</h2>
+        </div>
+        <ol class="steps">
+          <li>
+            <span class="step-num">1</span>
+            <h3>Upload your recording</h3>
+            <p>Audio or video from your phone, a recorder, Zoom or WhatsApp. Large files are compressed first, so slow internet is fine.</p>
+          </li>
+          <li>
+            <span class="step-num">2</span>
+            <h3>Tell us the names</h3>
+            <p>Optionally list the people, places and abbreviations in the recording, and how many people speak.</p>
+          </li>
+          <li>
+            <span class="step-num">3</span>
+            <h3>Read, edit and download</h3>
+            <p>Name each speaker, play back any line, then download a Word document or copy the text.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="section alt" id="features">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Features</p>
+          <h2>Everything you need to go from recording to document</h2>
+        </div>
+        <div class="features">
+          <article class="feature">
+            <div class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 9a7 7 0 0 1-14 0m7 7v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <h3>Made for Nigerian accents</h3>
+            <p>Uses a speech model that handles accented English well, so you spend less time fixing mistakes.</p>
+          </article>
+          <article class="feature">
+            <div class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h7m8-3 2 2-5 5h-2v-2l5-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h3>Names spelt your way</h3>
+            <p>Add the names and terms you expect, from Adebayo to RCCG, and they appear exactly as you typed them.</p>
+          </article>
+          <article class="feature">
+            <div class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm13 9v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <h3>Who said what</h3>
+            <p>Every change of speaker is marked. Replace "Speaker A" with a real name and it updates everywhere.</p>
+          </article>
+          <article class="feature">
+            <div class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <h3>Clickable timestamps</h3>
+            <p>Click a timestamp to play that exact moment. The current line is highlighted as the recording plays.</p>
+          </article>
+          <article class="feature">
+            <div class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14M5 10h14M5 15h9M5 20h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <h3>Clean version</h3>
+            <p>One click gives a shorter, readable edit with fillers and repetition removed. Ideal for sermon notes and articles.</p>
+          </article>
+          <article class="feature">
+            <div class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M9 14l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h3>Word and text export</h3>
+            <p>Download a formatted Word document with speaker names and timestamps, or plain text to paste anywhere.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Use cases -->
+    <section class="section" id="uses">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Who it's for</p>
+          <h2>For anyone who records people talking</h2>
+        </div>
+        <div class="uses">
+          <div class="use"><h3>Churches and ministries</h3><p>Turn Sunday sermons and teachings into books, devotionals, blog posts and notes for members.</p></div>
+          <div class="use"><h3>Journalists and media</h3><p>Transcribe interviews and press conferences so you can quote accurately and file faster.</p></div>
+          <div class="use"><h3>Researchers and students</h3><p>Interviews and focus groups for your thesis or project, with each participant labelled.</p></div>
+          <div class="use"><h3>Businesses and NGOs</h3><p>Meetings, trainings and town halls written up so nothing agreed gets forgotten.</p></div>
+          <div class="use"><h3>Podcasters and creators</h3><p>Show notes, captions and blog posts from every episode.</p></div>
+          <div class="use"><h3>Event organisers</h3><p>Conference talks and panels turned into reports and shareable content.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section alt" id="faq">
+      <div class="wrap narrow">
+        <div class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2>Questions people ask</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>How accurate is it?</summary>
+            <p>Clear recordings of Nigerian English come out very accurate. Background noise, music, people talking over each other or a phone far from the speaker all lower accuracy. Listing names and special words before you start makes the biggest difference.</p>
+          </details>
+          <details>
+            <summary>Does it understand Pidgin, Yoruba, Igbo or Hausa?</summary>
+            <p>It is built for English as spoken in Nigeria. Short phrases in Pidgin or a local language may come out roughly or be left out, so check those parts against the recording.</p>
+          </details>
+          <details>
+            <summary>What does "How many people speak?" do?</summary>
+            <p>It tells us how many different voices to separate, so each paragraph is labelled with the right speaker. If you're not sure, leave it on automatic. Pick 1 for a single speaker, such as a sermon, and the transcript will have no speaker labels.</p>
+          </details>
+          <details>
+            <summary>What should I put in "Names and special words"?</summary>
+            <p>Any names, places, organisations or abbreviations you expect to hear, for example: Oluwaseun Adebayo, Lekki, NYSC, JAMB. We pay extra attention to these and spell them exactly as you typed. Only list words that are actually in the recording.</p>
+          </details>
+          <details>
+            <summary>How long does it take?</summary>
+            <p>Usually a few minutes, even for a two-hour recording. Most of the wait is the upload, which depends on your internet speed.</p>
+          </details>
+          <details>
+            <summary>Which files can I upload?</summary>
+            <p>MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, AMR, WMA, and video files such as MP4, MOV, MKV, WEBM and 3GP. WhatsApp voice notes work too.</p>
+          </details>
+          <details>
+            <summary>What happens to my recording?</summary>
+            <p>Your file is passed to our speech-recognition provider for transcription and deleted from our server as soon as it has been sent. We don't use your recordings for anything else.</p>
+          </details>
+          <details>
+            <summary>Is the clean version a summary?</summary>
+            <p>No. It keeps every point, example and reference, in the speaker's own words. It only removes fillers, repetition and phrases that add nothing, so it reads more easily. The full word-for-word transcript is always still available.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="cta">
+      <div class="wrap cta-inner">
+        <h2>Got a recording waiting to be typed up?</h2>
+        <p>Upload it now and have the transcript in minutes.</p>
+        <a class="btn light" href="#tool" data-focus-tool>Transcribe a file</a>
+      </div>
+    </section>
+  </div>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="#top" aria-label="Verbatim home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 13v6M13 10v12M17 8v16M21 11v10M25 14v4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+        <span>Verbatim</span>
+      </a>
+      <p class="muted small">© <span id="year">2026</span> Verbatim. Transcription for Nigerian English.</p>
+    </div>
+  </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>

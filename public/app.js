@@ -68,7 +68,8 @@
 
   function show(view) {
     for (const v of ['upload-view', 'progress-view', 'error-view', 'result-view']) $(v).hidden = v !== view;
-    window.scrollTo({ top: 0 });
+    document.body.dataset.view = view;
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   // ---------- file selection ----------
@@ -504,7 +505,7 @@
       toast(e.message || 'Could not create the DOCX file');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Download DOCX';
+      btn.textContent = 'Download Word';
     }
   });
 
@@ -524,6 +525,16 @@
   }
   $('new-btn').addEventListener('click', reset);
   $('retry-btn').addEventListener('click', reset);
+
+  // ---------- page chrome ----------
+  const topbar = document.querySelector('.topbar');
+  const onScroll = () => topbar.classList.toggle('scrolled', window.scrollY > 8);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+  document.querySelectorAll('[data-focus-tool]').forEach((a) => a.addEventListener('click', () => {
+    setTimeout(() => (state.file ? $('start-btn') : dropzone).focus({ preventScroll: true }), 400);
+  }));
+  $('year').textContent = new Date().getFullYear();
 
   // ---------- resume after refresh ----------
   const saved = store(() => JSON.parse(localStorage.getItem(STORAGE_KEY)));
