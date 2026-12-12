@@ -5,6 +5,7 @@
   const ALLOWED = ['mp3', 'wav', 'm4a', 'mp4', 'aac', 'ogg', 'oga', 'opus', 'flac', 'webm', 'mov', 'mkv', 'wma', 'amr', '3gp', 'avi'];
   const VIDEO = ['mp4', 'mov', 'mkv', 'webm', '3gp', 'avi'];
   const STORAGE_KEY = 'transcriber.activeJob';
+  const HOME_KEY = 'transcriber.atHome'; // user went back to the home page from a transcript
   const CACHE_KEY = 'transcriber.lastResult'; // finished transcript, so a reload never loses it
 
   const state = {
@@ -423,6 +424,8 @@
     form.append('keyterms', $('keyterms').value);
     form.append('file', state.file); // file last so text fields are parsed first
 
+    closeCurrentJob();
+    state.mediaFile = state.file;
     state.fileName = state.file.name;
     state.startedAt = Date.now();
     setProgress('Uploading your file…', '0%', 0);
@@ -441,7 +444,7 @@
       try { data = JSON.parse(xhr.responseText); } catch {}
       if (xhr.status >= 200 && xhr.status < 300 && data.jobId) {
         state.jobId = data.jobId;
-        saveMedia(data.jobId, state.file);
+        saveMedia(data.jobId, state.mediaFile);
         if (state.fileRecorded) discardStoredChunks();
         store(() => localStorage.setItem(STORAGE_KEY, JSON.stringify({ jobId: data.jobId, fileName: state.fileName, startedAt: state.startedAt })));
         setProgress('Preparing audio…', '', null);
@@ -518,7 +521,9 @@
     clearInterval(elapsedTimer);
     clearTimeout(state.pollTimer);
     $('error-message').textContent = msg;
-    show('error-view');
+    state.failed = true;
+    if (state.atHome) updateResumeCard();
+    else show('error-view');
   }
 
   // ---------- result ----------
@@ -545,11 +550,17 @@
 
     renderPlayer();
     renderSpeakerInputs();
-    show('result-view');
+    if (state.atHome) {
+      const wasWorking = state.cardMode === 'working';
+      updateResumeCard();
+      if (wasWorking) toast('Your transcript is ready');
+    } else {
+      show('result-view');
+    }
     setView('full');
     saveCache();
     if (state.clean?.status === 'processing') pollClean();
-    if (!state.file) restoreMedia(state.jobId);
+    if (!state.mediaFile) restoreMedia(state.jobId);
   }
 
   // ---------- recording kept in this browser (IndexedDB), so playback survives a reload ----------
@@ -591,8 +602,8 @@
     if (!jobId || !window.indexedDB) return;
     try {
       const rec = await mediaTx('readonly', (st) => st.get(jobId));
-      if (!rec?.file || jobId !== state.jobId || state.file) return;
-      state.file = rec.file instanceof File ? rec.file : new File([rec.file], rec.name, { type: rec.type });
+      if (!rec?.file || jobId !== state.jobId || state.mediaFile) return;
+      state.mediaFile = rec.file instanceof File ? rec.file : new File([rec.file], rec.name, { type: rec.type });
       renderPlayer();
       if (!$('transcript').hidden) renderTranscript();
     } catch (e) {
@@ -781,7 +792,7 @@
     const wrap = $('player-wrap');
     wrap.replaceChildren();
     state.media = null;
-    if (!state.file) {
+    if (!state.mediaFile) {
       // After a reload the browser no longer has the file; let the user pick it again to play along.
       const row = document.createElement('div');
       row.className = 'reattach';
@@ -801,7 +812,7 @@
         const f = input.files[0];
         if (!f) return;
         if (!ALLOWED.includes(ext(f.name))) return toast('That isn\'t a supported audio or video file');
-        state.file = f;
+        state.mediaFile = f;
         saveMedia(state.jobId, f);
         renderPlayer();
         if (!$('transcript').hidden) renderTranscript();
@@ -811,8 +822,8 @@
       wrap.hidden = false;
       return;
     }
-    if (!state.mediaUrl) state.mediaUrl = URL.createObjectURL(state.file);
-    const el = document.createElement(isVideoFile(state.file) ? 'video' : 'audio');
+    if (!state.mediaUrl) state.mediaUrl = URL.createObjectURL(state.mediaFile);
+    const el = document.createElement(isVideoFile(state.mediaFile) ? 'video' : 'audio');
     el.controls = true;
     el.preload = 'metadata';
     el.src = state.mediaUrl;
@@ -986,6 +997,69 @@
     }
   });
 
+  // ---------- home page <-> current transcript ----------
+  function goHome() {
+    if (document.body.dataset.view === 'upload-view') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    state.media?.pause();
+    if (pendingEdits.size) flushEdits();
+    state.atHome = true;
+    store(() => localStorage.setItem(HOME_KEY, '1'));
+    clearFile();
+    updateResumeCard();
+    show('upload-view');
+  }
+
+  function openCurrent() {
+    state.atHome = false;
+    store(() => localStorage.removeItem(HOME_KEY));
+    $('resume-card').hidden = true;
+    state.cardMode = null;
+    if (state.result) show('result-view');
+    else if (state.failed) show('error-view');
+    else show('progress-view');
+  }
+
+  /** On the home page, a card linking back to the transcript that's open (or still being made). */
+  function updateResumeCard() {
+    const card = $('resume-card');
+    if (!state.atHome || !state.jobId) { card.hidden = true; state.cardMode = null; return; }
+    state.cardMode = state.result ? 'done' : state.failed ? 'failed' : 'working';
+    const [title, button] = {
+      done: ['Your last transcript', 'Open transcript'],
+      failed: ['Transcription failed', 'See details'],
+      working: ['Transcription in progress', 'View progress'],
+    }[state.cardMode];
+    $('resume-title').textContent = title;
+    $('resume-detail').textContent = state.fileName || '';
+    $('resume-btn').textContent = button;
+    card.dataset.mode = state.cardMode;
+    card.hidden = false;
+  }
+
+  /** Stops everything tied to the open transcript before another one starts. Saved copies are replaced later. */
+  function closeCurrentJob() {
+    if (pendingEdits.size) flushEdits();
+    clearTimeout(state.pollTimer);
+    clearTimeout(state.cleanTimer);
+    clearInterval(elapsedTimer);
+    state.media?.pause();
+    if (state.mediaUrl) URL.revokeObjectURL(state.mediaUrl);
+    Object.assign(state, {
+      result: null, clean: null, media: null, mediaUrl: null, mediaFile: null, speakerNames: {},
+      activeSeg: -1, view: 'full', failed: false, atHome: false, cardMode: null,
+    });
+    store(() => localStorage.removeItem(HOME_KEY));
+    $('resume-card').hidden = true;
+    $('transcript').replaceChildren();
+    $('player-wrap').replaceChildren();
+  }
+
+  $('brand-link').addEventListener('click', (e) => { e.preventDefault(); goHome(); });
+  $('resume-btn').addEventListener('click', openCurrent);
+
   // ---------- reset ----------
   function reset() {
     clearTimeout(state.pollTimer);
@@ -996,11 +1070,8 @@
     forgetMedia();
     pendingEdits.clear();
     clearTimeout(editTimer);
-    if (state.media) state.media.pause();
-    if (state.mediaUrl) URL.revokeObjectURL(state.mediaUrl);
-    Object.assign(state, { jobId: null, result: null, mediaUrl: null, media: null, speakerNames: {}, activeSeg: -1, view: 'full', clean: null });
-    $('transcript').replaceChildren();
-    $('player-wrap').replaceChildren();
+    closeCurrentJob();
+    state.jobId = null;
     clearFile();
     show('upload-view');
   }
@@ -1023,13 +1094,15 @@
     state.jobId = saved.jobId;
     state.fileName = saved.fileName || '';
     state.startedAt = saved.startedAt || Date.now();
+    state.atHome = store(() => localStorage.getItem(HOME_KEY)) === '1';
     const cached = readCache(saved.jobId);
     if (cached) {
       renderResult(cached);
       syncWithServer();
     } else {
       setProgress('Checking your transcription…', '', null);
-      show('progress-view');
+      if (state.atHome) updateResumeCard();
+      else show('progress-view');
       startElapsedTimer();
       poll();
     }
