@@ -526,8 +526,12 @@
     $('error-message').textContent = msg;
     state.failed = true;
     if (state.jobId) upsertHistory({ id: state.jobId, status: historyStatus, error: msg });
-    if (state.atHome) updateResumeCard();
-    else show('error-view');
+    if (state.atHome) {
+      if (state.cardMode === 'working') toast('A transcription failed. See History for details.');
+      updateHomeState();
+    } else {
+      show('error-view');
+    }
   }
 
   // ---------- result ----------
@@ -560,8 +564,8 @@
     renderSpeakerInputs();
     if (state.atHome) {
       const wasWorking = state.cardMode === 'working';
-      updateResumeCard();
-      if (wasWorking) toast('Your transcript is ready');
+      updateHomeState();
+      if (wasWorking) toast('Your transcript is ready. Open it from History.');
     } else {
       show('result-view');
     }
@@ -1016,35 +1020,22 @@
     state.atHome = true;
     store(() => localStorage.setItem(HOME_KEY, '1'));
     clearFile();
-    updateResumeCard();
+    updateHomeState();
     show('upload-view');
   }
 
   function openCurrent() {
     state.atHome = false;
     store(() => localStorage.removeItem(HOME_KEY));
-    $('resume-card').hidden = true;
     state.cardMode = null;
     if (state.result) show('result-view');
     else if (state.failed) show('error-view');
     else show('progress-view');
   }
 
-  /** On the home page, a card linking back to the transcript that's open (or still being made). */
-  function updateResumeCard() {
-    const card = $('resume-card');
-    if (!state.atHome || !state.jobId) { card.hidden = true; state.cardMode = null; return; }
-    state.cardMode = state.result ? 'done' : state.failed ? 'failed' : 'working';
-    const [title, button] = {
-      done: ['Your last transcript', 'Open transcript'],
-      failed: ['Transcription failed', 'See details'],
-      working: ['Transcription in progress', 'View progress'],
-    }[state.cardMode];
-    $('resume-title').textContent = title;
-    $('resume-detail').textContent = state.fileName || '';
-    $('resume-btn').textContent = button;
-    card.dataset.mode = state.cardMode;
-    card.hidden = false;
+  /** Tracks the open transcript while the user is elsewhere, so we can tell them when it finishes. */
+  function updateHomeState() {
+    state.cardMode = !state.atHome || !state.jobId ? null : state.result ? 'done' : state.failed ? 'failed' : 'working';
   }
 
   /** Stops everything tied to the open transcript before another one starts. Saved copies are replaced later. */
@@ -1060,13 +1051,11 @@
       activeSeg: -1, view: 'full', failed: false, atHome: false, cardMode: null,
     });
     store(() => localStorage.removeItem(HOME_KEY));
-    $('resume-card').hidden = true;
     $('transcript').replaceChildren();
     $('player-wrap').replaceChildren();
   }
 
   $('brand-link').addEventListener('click', (e) => { e.preventDefault(); goHome(); });
-  $('resume-btn').addEventListener('click', openCurrent);
 
   // ---------- history ----------
   // Kept per browser: without accounts, the server never lists everyone's transcripts.
@@ -1304,7 +1293,7 @@
       syncWithServer();
     } else {
       setProgress('Checking your transcription…', '', null);
-      if (state.atHome) updateResumeCard();
+      if (state.atHome) updateHomeState();
       else show('progress-view');
       startElapsedTimer();
       poll();
