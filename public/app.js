@@ -6,7 +6,8 @@
   const VIDEO = ['mp4', 'mov', 'mkv', 'webm', '3gp', 'avi'];
   const STORAGE_KEY = 'transcriber.activeJob';
   const HOME_KEY = 'transcriber.atHome'; // user went back to the home page from a transcript
-  const CACHE_KEY = 'transcriber.lastResult'; // finished transcript, so a reload never loses it
+  const CACHE_KEY = 'transcriber.lastResult';
+  const HISTORY_KEY = 'transcriber.history'; // jobs made in this browser: [{ id, fileName, createdAt, status, ... }] // finished transcript, so a reload never loses it
 
   const state = {
     file: null,
@@ -71,7 +72,7 @@
   }
 
   function show(view) {
-    for (const v of ['upload-view', 'progress-view', 'error-view', 'result-view']) $(v).hidden = v !== view;
+    for (const v of ['upload-view', 'progress-view', 'error-view', 'result-view', 'history-view']) $(v).hidden = v !== view;
     document.body.dataset.view = view;
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
@@ -425,6 +426,7 @@
     form.append('file', state.file); // file last so text fields are parsed first
 
     closeCurrentJob();
+    state.jobId = null;
     state.mediaFile = state.file;
     state.fileName = state.file.name;
     state.startedAt = Date.now();
@@ -444,6 +446,7 @@
       try { data = JSON.parse(xhr.responseText); } catch {}
       if (xhr.status >= 200 && xhr.status < 300 && data.jobId) {
         state.jobId = data.jobId;
+        upsertHistory({ id: data.jobId, fileName: state.fileName, createdAt: Date.now(), status: 'working' });
         saveMedia(data.jobId, state.mediaFile);
         if (state.fileRecorded) discardStoredChunks();
         store(() => localStorage.setItem(STORAGE_KEY, JSON.stringify({ jobId: data.jobId, fileName: state.fileName, startedAt: state.startedAt })));
@@ -473,7 +476,7 @@
         const cached = readCache(state.jobId);
         if (cached) return renderResult(cached);
         store(() => localStorage.removeItem(STORAGE_KEY));
-        return fail(data.error || 'This transcription could not be found.');
+        return fail(data.error || 'This transcription could not be found.', 'expired');
       }
       if (!res.ok) throw new Error(data.error || 'Status check failed');
 
@@ -517,11 +520,12 @@
     elapsedTimer = setInterval(tick, 1000);
   }
 
-  function fail(msg) {
+  function fail(msg, historyStatus = 'failed') {
     clearInterval(elapsedTimer);
     clearTimeout(state.pollTimer);
     $('error-message').textContent = msg;
     state.failed = true;
+    if (state.jobId) upsertHistory({ id: state.jobId, status: historyStatus, error: msg });
     if (state.atHome) updateResumeCard();
     else show('error-view');
   }
@@ -534,6 +538,10 @@
     state.jobId = data.id || state.jobId;
     state.fileName = data.fileName || state.fileName;
     state.warnings = data.warnings || [];
+    upsertHistory({
+      id: state.jobId, fileName: state.fileName, status: 'done', createdAt: data.createdAt,
+      durationSec: r.durationSec ?? null, wordCount: r.wordCount ?? null, speakers: r.speakers?.length ?? null,
+    });
     state.speakerNames = store(() => JSON.parse(localStorage.getItem(`transcriber.names.${data.id}`))) || {};
 
     state.cleanAvailable = Boolean(data.cleanAvailable);
@@ -1060,6 +1068,201 @@
   $('brand-link').addEventListener('click', (e) => { e.preventDefault(); goHome(); });
   $('resume-btn').addEventListener('click', openCurrent);
 
+  // ---------- history ----------
+  // Kept per browser: without accounts, the server never lists everyone's transcripts.
+  function readHistory() {
+    const list = store(() => JSON.parse(localStorage.getItem(HISTORY_KEY)));
+    return Array.isArray(list) ? list.filter((e) => e && typeof e.id === 'string') : [];
+  }
+  function writeHistory(list) {
+    list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    store(() => localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 300))));
+  }
+  function upsertHistory(entry) {
+    if (!entry.id) return;
+    const list = readHistory();
+    const i = list.findIndex((e) => e.id === entry.id);
+    const clean = Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined));
+    if (i >= 0) list[i] = { ...list[i], ...clean, createdAt: list[i].createdAt || clean.createdAt || Date.now() };
+    else list.push({ createdAt: Date.now(), ...clean });
+    writeHistory(list);
+  }
+  function removeHistory(id) {
+    writeHistory(readHistory().filter((e) => e.id !== id));
+  }
+
+  let historyServer = null; // { retentionDays, byId } from the last summary request
+  async function openHistory() {
+    state.media?.pause();
+    if (pendingEdits.size) flushEdits();
+    if (state.jobId) { state.atHome = true; store(() => localStorage.setItem(HOME_KEY, '1')); }
+    $('history-search').value = '';
+    show('history-view');
+    renderHistory();
+    const ids = readHistory().map((e) => e.id);
+    if (!ids.length) return;
+    try {
+      const res = await fetch('/api/jobs/summary', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      historyServer = { retentionDays: data.retentionDays, byId: new Map(data.jobs.map((j) => [j.id, j])) };
+      // Bring the local list up to date with the server.
+      const list = readHistory().map((e) => {
+        const j = historyServer.byId.get(e.id);
+        if (!j) return { ...e, status: readCache(e.id) ? 'local' : 'expired' };
+        const status = j.status === 'completed' ? 'done' : j.status === 'error' ? 'failed' : 'working';
+        return { ...e, status, fileName: j.fileName, createdAt: j.createdAt, expiresAt: j.expiresAt,
+          durationSec: j.durationSec ?? e.durationSec, wordCount: j.wordCount ?? e.wordCount, speakers: j.speakers ?? e.speakers };
+      });
+      writeHistory(list);
+    } catch {
+      historyServer = null; // offline: show what this browser knows
+    }
+    if (!$('history-view').hidden) renderHistory();
+  }
+
+  const STATUS_LABEL = {
+    done: 'Ready', working: 'In progress', failed: 'Failed', expired: 'Expired', local: 'On this device',
+  };
+  function renderHistory() {
+    const all = readHistory();
+    const q = $('history-search').value.trim().toLowerCase();
+    const list = q ? all.filter((e) => (e.fileName || '').toLowerCase().includes(q)) : all;
+    $('history-empty').hidden = all.length > 0;
+    $('history-tools').hidden = all.length < 4;
+    const days = historyServer?.retentionDays;
+    $('history-note').textContent = `${all.length} saved in this browser.${days ? ` Transcripts are kept for ${days} days, so download any you want to keep longer.` : ''}`;
+
+    const ul = $('history-list');
+    ul.replaceChildren(...list.map((e) => {
+      const li = document.createElement('li');
+      li.className = 'history-item';
+      li.dataset.status = e.status || 'working';
+      const openable = e.status !== 'expired';
+
+      const main = document.createElement(openable ? 'button' : 'div');
+      main.className = 'history-main';
+      if (openable) { main.type = 'button'; main.addEventListener('click', () => openHistoryEntry(e)); }
+
+      const icon = document.createElement('span');
+      icon.className = 'history-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+      const text = document.createElement('span');
+      text.className = 'history-text';
+      const name = document.createElement('span');
+      name.className = 'history-name';
+      name.textContent = e.fileName || 'Untitled recording';
+      const meta = document.createElement('span');
+      meta.className = 'history-meta muted small';
+      const d = new Date(e.createdAt || Date.now());
+      const bits = [
+        d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' +
+          d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }),
+      ];
+      if (e.durationSec) bits.push(formatDuration(e.durationSec));
+      if (e.wordCount) bits.push(`${e.wordCount.toLocaleString()} words`);
+      if (e.speakers) bits.push(`${e.speakers} speaker${e.speakers > 1 ? 's' : ''}`);
+      meta.textContent = bits.join(' · ');
+      text.append(name, meta);
+
+      const badge = document.createElement('span');
+      badge.className = 'history-badge';
+      badge.textContent = STATUS_LABEL[e.status] || 'In progress';
+      if (e.status === 'local') badge.title = 'No longer on the server, but a copy is saved in this browser.';
+      if (e.status === 'expired') badge.title = 'Removed from the server after the storage period.';
+
+      main.append(icon, text, badge);
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'icon-btn history-delete';
+      del.setAttribute('aria-label', `Delete ${e.fileName || 'transcription'}`);
+      del.title = e.status === 'expired' ? 'Remove from history' : 'Delete';
+      del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      del.addEventListener('click', () => deleteHistoryEntry(e));
+
+      li.append(main, del);
+      return li;
+    }));
+    if (all.length && !list.length) {
+      const li = document.createElement('li');
+      li.className = 'history-none muted';
+      li.textContent = 'No transcriptions match your search.';
+      ul.append(li);
+    }
+  }
+
+  function openHistoryEntry(e) {
+    if (e.id === state.jobId && (state.result || !state.failed)) return openCurrent();
+    closeCurrentJob();
+    state.jobId = e.id;
+    state.fileName = e.fileName || '';
+    state.failed = false;
+    state.startedAt = Date.now();
+    store(() => localStorage.setItem(STORAGE_KEY, JSON.stringify({ jobId: e.id, fileName: state.fileName, startedAt: e.createdAt })));
+    const cached = readCache(e.id);
+    if (cached) {
+      renderResult(cached);
+      syncWithServer();
+      return;
+    }
+    setProgress(e.status === 'working' ? 'Checking your transcription…' : 'Opening transcript…', '', null);
+    show('progress-view');
+    startElapsedTimer();
+    poll();
+  }
+
+  async function deleteHistoryEntry(e) {
+    const expired = e.status === 'expired';
+    const question = expired
+      ? `Remove "${e.fileName}" from your history?`
+      : `Delete "${e.fileName}"? The transcript will be removed for good and can't be recovered.`;
+    if (!confirm(question)) return;
+    if (!expired) {
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(e.id)}`, { method: 'DELETE' });
+        if (!res.ok && res.status !== 404) throw new Error();
+      } catch {
+        toast('Could not delete it. Check your connection and try again.');
+        return;
+      }
+    }
+    removeHistory(e.id);
+    if (readCache(e.id)) store(() => localStorage.removeItem(CACHE_KEY));
+    store(() => localStorage.removeItem(`transcriber.names.${e.id}`));
+    if (e.id === state.jobId) {
+      closeCurrentJob();
+      state.jobId = null;
+      store(() => localStorage.removeItem(STORAGE_KEY));
+      forgetMedia();
+    }
+    renderHistory();
+    toast(expired ? 'Removed from history' : 'Transcript deleted');
+  }
+
+  $('history-link').addEventListener('click', (e) => { e.preventDefault(); openHistory(); });
+  $('history-search').addEventListener('input', renderHistory);
+  const historyToHome = () => { goHome(); setTimeout(() => dropzone.focus({ preventScroll: true }), 300); };
+  $('history-new').addEventListener('click', historyToHome);
+  $('history-empty-btn').addEventListener('click', historyToHome);
+
+  // Add transcripts made before history existed.
+  (() => {
+    const cached = store(() => JSON.parse(localStorage.getItem(CACHE_KEY)));
+    if (cached?.id && !readHistory().some((e) => e.id === cached.id)) {
+      upsertHistory({
+        id: cached.id, fileName: cached.fileName, status: 'done', createdAt: cached.createdAt,
+        durationSec: cached.result?.durationSec, wordCount: cached.result?.wordCount, speakers: cached.result?.speakers?.length,
+      });
+    }
+  })();
+
   // ---------- reset ----------
   function reset() {
     clearTimeout(state.pollTimer);
@@ -1109,4 +1312,5 @@
   } else {
     checkForUnfinishedRecording().then((found) => { if (found) setMode('record'); });
   }
+  if (location.hash === '#history') openHistory();
 })();

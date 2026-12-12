@@ -29,7 +29,9 @@ const ALLOWED_EXTS = new Set([
   '.webm', '.mov', '.mkv', '.wma', '.amr', '.3gp', '.avi',
 ]);
 const MAX_UPLOAD_BYTES = 6 * 1024 ** 3; // 6 GB — enough for a 2-hour HD video
-const JOB_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+// How long finished transcripts are kept on the server (and so stay in users' history).
+const RETENTION_DAYS = Number(process.env.JOB_RETENTION_DAYS) || 30;
+const JOB_TTL_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
 const JOBS_DIR = path.join(__dirname, 'data', 'jobs');
 fs.mkdirSync(JOBS_DIR, { recursive: true });
 
@@ -63,6 +65,7 @@ const jobFile = (id) => path.join(JOBS_DIR, `${id}.json`);
 const ID_RE = /^[0-9a-f-]{36}$/;
 
 function saveJob(job) {
+  if (job.deleted) return Promise.resolve();
   const { id, fileName, status, error, warnings, transcriptId, result, createdAt, clean } = job;
   const data = {
     id, fileName, status, error, warnings, transcriptId, result, createdAt,
@@ -240,6 +243,44 @@ function publicClean(clean) {
   const { status, error, progress, result } = clean;
   return { status, error, progress, result: status === 'completed' ? result : null };
 }
+
+// History: a short summary of the jobs this browser knows about. There is no "list all"
+// endpoint on purpose; without accounts, a job id is what proves a transcript is yours.
+app.post('/api/jobs/summary', express.json({ limit: '64kb' }), async (req, res) => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length > 500) throw new HttpError(400, 'Invalid request.');
+  const found = [...new Set(ids)].filter((id) => typeof id === 'string' && jobs.has(id)).map((id) => jobs.get(id));
+  // Check unfinished jobs, but don't keep the history page waiting on a slow service.
+  const refreshing = Promise.all(found.map((job) => refreshJob(job)));
+  await Promise.race([refreshing, new Promise((r) => setTimeout(r, 1500))]);
+  res.json({
+    retentionDays: RETENTION_DAYS,
+    jobs: found.map((job) => ({
+      id: job.id,
+      fileName: job.fileName,
+      status: job.status,
+      error: job.error,
+      createdAt: job.createdAt,
+      expiresAt: job.createdAt + JOB_TTL_MS,
+      durationSec: job.result?.durationSec ?? null,
+      wordCount: job.result?.wordCount ?? null,
+      speakers: job.result?.speakers?.length ?? null,
+      hasClean: job.clean?.status === 'completed',
+    })),
+  });
+});
+
+// Delete a transcript from the server for good.
+app.delete('/api/jobs/:id', async (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(204).end();
+  jobs.delete(job.id);
+  job.deleted = true; // a transcription still running must not save itself back
+  await job.saving?.catch(() => {});
+  await fsp.rm(jobFile(job.id), { force: true });
+  console.log(`[job ${job.id}] deleted by user`);
+  res.status(204).end();
+});
 
 app.get('/api/jobs/:id/clean', (req, res) => {
   const job = jobs.get(req.params.id);
