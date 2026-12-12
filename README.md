@@ -20,6 +20,7 @@ Transcription is done by **AssemblyAI**, using its most accurate model (`assembl
 
 ## How it works
 
+- **Record in the browser.** "Record now" records from the microphone with the MediaRecorder API (Opus in WebM; AAC in MP4 on Safari). It supports pause and resume, a level meter, a warning if no sound comes in for 8 seconds, a microphone picker, and keeping the screen awake. Every 5 seconds the recording is saved to IndexedDB on the device, so a closed tab or crash loses at most a few seconds, and the page offers to recover it next time. Once it's uploaded, that copy is deleted. Users can listen back and save a copy before transcribing. The microphone needs a secure page: `localhost` works, and a live site must use HTTPS.
 - **Upload.** The browser sends the file to this server. The AssemblyAI key stays on the server and never reaches the browser.
 - **Smaller uploads.** Video files, and audio files over 15 MB, are converted with ffmpeg (bundled through `ffmpeg-static`) to compact speech audio: mono, 16 kHz Opus at 32 kbps. AssemblyAI processes speech at 16 kHz anyway, so accuracy is essentially unchanged. A 2-hour recording becomes about 30 MB, which helps a lot on slow or mobile internet. Set `COMPRESS_AUDIO=false` in `.env` to send files unchanged.
 - **Unreliable connections.** If the upload to AssemblyAI stops moving for a minute, it is cancelled and retried (up to 3 tries), and the page shows how much has been sent.
