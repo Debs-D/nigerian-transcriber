@@ -27,7 +27,13 @@
         <a href="#uses">Who it's for</a>
         <a href="#faq">FAQ</a>
       </nav>
-      <a class="btn primary small-btn marketing" href="#tool" data-focus-tool>Transcribe a file</a>
+      <div class="top-actions">
+        <a id="history-link" class="history-link" href="#history">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          History
+        </a>
+        <a class="btn primary small-btn marketing" href="#tool" data-focus-tool>Transcribe a file</a>
+      </div>
     </div>
   </header>
 
@@ -188,6 +194,30 @@
       <h2>We couldn't finish this transcription</h2>
       <p id="error-message" class="error"></p>
       <button id="retry-btn" class="btn primary" type="button">Try another file</button>
+    </section>
+
+    <!-- 5. History -->
+    <section id="history-view" class="history" hidden aria-labelledby="history-title">
+      <div class="history-head">
+        <div>
+          <p class="eyebrow">History</p>
+          <h2 id="history-title">Your transcriptions</h2>
+          <p id="history-note" class="muted small">Saved in this browser.</p>
+        </div>
+        <button id="history-new" class="btn primary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          New transcription
+        </button>
+      </div>
+      <div id="history-tools" class="history-tools">
+        <input id="history-search" type="search" placeholder="Search by name" aria-label="Search transcriptions by name" />
+      </div>
+      <ul id="history-list" class="history-list" aria-live="polite"></ul>
+      <div id="history-empty" class="card status-card" hidden>
+        <h2>No transcriptions yet</h2>
+        <p class="muted">Recordings you upload or record here will be listed, so you can open them again later.</p>
+        <button id="history-empty-btn" class="btn primary" type="button">Transcribe a file</button>
+      </div>
     </section>
 
     <!-- 4. Result -->
