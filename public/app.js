@@ -35,6 +35,8 @@
 
   // ---------- helpers ----------
   const ext = (name) => (name.split('.').pop() || '').toLowerCase();
+  // Recordings made here are audio-only .webm, so trust the file type before the extension.
+  const isVideoFile = (f) => (f.type ? f.type.startsWith('video/') : VIDEO.includes(ext(f.name)));
   const baseName = (name) => name.replace(/\.[^.]+$/, '') || 'transcript';
 
   function formatTimestamp(ms) {
@@ -86,7 +88,7 @@
   fileInput.addEventListener('change', () => { if (fileInput.files[0]) selectFile(fileInput.files[0]); });
   $('file-clear').addEventListener('click', clearFile);
 
-  function selectFile(file) {
+  function selectFile(file, opts = {}) {
     $('upload-error').hidden = true;
     if (!ALLOWED.includes(ext(file.name))) {
       showUploadError(`"${file.name}" isn't a supported audio or video file. Try MP3, WAV, M4A or MP4.`);
@@ -94,13 +96,38 @@
     }
     state.file = file;
     $('file-name').textContent = file.name;
-    $('file-details').textContent = formatBytes(file.size);
-    $('dropzone').hidden = true;
+    $('file-details').textContent = opts.durationSec
+      ? `${formatBytes(file.size)} · ${formatDuration(opts.durationSec)} · recorded here`
+      : formatBytes(file.size);
+    state.fileRecorded = Boolean(opts.recorded);
+    const save = $('file-save');
+    if (state.saveUrl) URL.revokeObjectURL(state.saveUrl);
+    state.saveUrl = opts.recorded ? URL.createObjectURL(file) : null;
+    save.hidden = !opts.recorded;
+    if (opts.recorded) { save.href = state.saveUrl; save.download = file.name; }
+    // Let people listen back to a recording before sending it.
+    const preview = $('file-preview');
+    preview.replaceChildren();
+    if (opts.recorded) {
+      const audio = document.createElement('audio');
+      audio.controls = true;
+      audio.preload = 'metadata';
+      audio.src = state.saveUrl;
+      audio.addEventListener('loadedmetadata', () => {
+        if (audio.duration !== Infinity) return;
+        audio.addEventListener('durationchange', () => { audio.currentTime = 0; }, { once: true });
+        audio.currentTime = 1e101;
+      });
+      preview.append(audio);
+    }
+    preview.hidden = !opts.recorded;
+    $('source-picker').hidden = true;
     $('file-card').hidden = false;
     $('start-btn').disabled = false;
+    if (opts.recorded) return; // duration is already known
 
     // Read the duration locally (no upload needed).
-    const probe = document.createElement(VIDEO.includes(ext(file.name)) ? 'video' : 'audio');
+    const probe = document.createElement(isVideoFile(file) ? 'video' : 'audio');
     const url = URL.createObjectURL(file);
     probe.preload = 'metadata';
     probe.onloadedmetadata = () => {
@@ -118,9 +145,15 @@
 
   function clearFile() {
     state.file = null;
+    state.fileRecorded = false;
     fileInput.value = '';
-    $('dropzone').hidden = false;
+    if (state.saveUrl) { URL.revokeObjectURL(state.saveUrl); state.saveUrl = null; }
+    $('file-save').hidden = true;
+    $('file-preview').hidden = true;
+    $('file-preview').replaceChildren();
+    $('source-picker').hidden = false;
     $('file-card').hidden = true;
+    if (!$('record-pane').hidden) checkForUnfinishedRecording();
     $('start-btn').disabled = true;
   }
 
@@ -128,6 +161,256 @@
     $('upload-error').textContent = msg;
     $('upload-error').hidden = false;
   }
+
+  // ---------- upload or record ----------
+  function setMode(mode) {
+    $('mode-upload').setAttribute('aria-selected', String(mode === 'upload'));
+    $('mode-record').setAttribute('aria-selected', String(mode === 'record'));
+    $('upload-pane').hidden = mode !== 'upload';
+    $('record-pane').hidden = mode !== 'record';
+    if (mode === 'record') { checkForUnfinishedRecording(); listDevices(); }
+  }
+  $('mode-upload').addEventListener('click', () => (rec.recorder ? toast('Stop the recording first') : setMode('upload')));
+  $('mode-record').addEventListener('click', () => setMode('record'));
+
+  // ---------- recorder ----------
+  // Chunks are written to IndexedDB every few seconds, so a closed tab, a crash or a flat
+  // battery loses at most a few seconds; the page offers to recover them next time.
+  const rec = {
+    recorder: null, stream: null, ctx: null, raf: 0, timer: 0, wakeLock: null,
+    chunks: [], mime: '', startedAt: 0, elapsed: 0, startDate: null, quietSince: 0, warnedQuiet: false,
+  };
+  const REC_STATUS = {
+    idle: 'Press record and allow access to your microphone.',
+    recording: 'Recording. Pause for a break, or stop when you\'re done.',
+    paused: 'Paused. Press Resume to carry on with the same recording.',
+  };
+
+  function pickMime() {
+    const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+    return types.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+  }
+  const extForMime = (m) => (m.includes('mp4') ? 'm4a' : m.includes('ogg') ? 'ogg' : 'webm');
+  const recElapsed = () => rec.elapsed + (rec.startedAt ? performance.now() - rec.startedAt : 0);
+  const tickRec = () => { $('rec-time').textContent = formatTimestamp(recElapsed()); };
+  function fileStamp(d) {
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} at ${p(d.getHours())}.${p(d.getMinutes())}`;
+  }
+
+  function setRecStatus(text, isError = false) {
+    const el = $('rec-status');
+    el.textContent = text;
+    el.classList.toggle('error', isError);
+    el.classList.toggle('muted', !isError);
+  }
+
+  function updateRecUi(mode) {
+    $('rec-start').hidden = mode !== 'idle';
+    $('rec-pause').hidden = mode === 'idle';
+    $('rec-stop').hidden = mode === 'idle';
+    $('rec-pause').textContent = mode === 'paused' ? 'Resume' : 'Pause';
+    $('rec-dot').className = `rec-dot ${mode}`;
+    $('rec-device').disabled = mode !== 'idle';
+    $('mode-upload').disabled = mode !== 'idle';
+    if (mode === 'idle') { $('rec-time').textContent = '00:00:00'; $('rec-level').style.transform = 'scaleX(0)'; }
+    setRecStatus(REC_STATUS[mode]);
+  }
+
+  async function startRecording() {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      return setRecStatus('This browser can\'t record audio. Try the latest Chrome, Edge, Firefox or Safari.', true);
+    }
+    if (!window.isSecureContext) return setRecStatus('Recording only works on a secure (https) page.', true);
+    const deviceId = $('rec-device').value;
+    try {
+      rec.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: deviceId ? { exact: deviceId } : undefined,
+          channelCount: 1,
+          echoCancellation: false, // nothing is played back while recording
+          noiseSuppression: true,
+          autoGainControl: true, // helps when the speaker is far from the microphone
+        },
+      });
+    } catch (e) {
+      const msg = e.name === 'NotAllowedError' || e.name === 'SecurityError'
+        ? 'Microphone access was blocked. Allow it from the icon in your browser\'s address bar, then try again.'
+        : e.name === 'NotFoundError' ? 'No microphone was found. Connect one and try again.'
+        : `The microphone could not be started (${e.message || e.name}).`;
+      return setRecStatus(msg, true);
+    }
+    await discardStoredChunks(); // a new recording replaces any earlier unfinished one
+    $('rec-recover').hidden = true;
+
+    const mime = pickMime();
+    try {
+      rec.recorder = new MediaRecorder(rec.stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined);
+    } catch {
+      rec.recorder = new MediaRecorder(rec.stream);
+    }
+    rec.mime = rec.recorder.mimeType || mime || 'audio/webm';
+    Object.assign(rec, { chunks: [], elapsed: 0, startedAt: performance.now(), startDate: new Date(), warnedQuiet: false });
+    rec.recorder.ondataavailable = (e) => {
+      if (!e.data.size) return;
+      rec.chunks.push(e.data);
+      mediaTx('readwrite', (st) => st.add({ blob: e.data, mime: rec.mime, elapsed: recElapsed(), at: rec.startDate.getTime() }), 'chunks')
+        .catch((err) => console.warn('Could not save part of the recording to this device:', err));
+    };
+    rec.recorder.onstop = finishRecording;
+    rec.recorder.onerror = (e) => { setRecStatus(`Recording stopped unexpectedly (${e.error?.message || 'unknown error'}).`, true); stopRecording(); };
+    rec.recorder.start(5000);
+    rec.stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+      if (rec.recorder) { toast('The microphone was disconnected'); stopRecording(); }
+    });
+
+    startMeter();
+    listDevices();
+    requestWakeLock();
+    rec.timer = setInterval(tickRec, 250);
+    tickRec();
+    updateRecUi('recording');
+  }
+
+  function togglePause() {
+    const r = rec.recorder;
+    if (!r) return;
+    if (r.state === 'recording') {
+      r.pause();
+      rec.elapsed = recElapsed();
+      rec.startedAt = 0;
+      r.requestData(); // save what we have now
+      updateRecUi('paused');
+    } else if (r.state === 'paused') {
+      r.resume();
+      rec.startedAt = performance.now();
+      updateRecUi('recording');
+    }
+  }
+
+  function stopRecording() {
+    const r = rec.recorder;
+    if (!r || r.state === 'inactive') return;
+    rec.elapsed = recElapsed();
+    rec.startedAt = 0;
+    r.stop(); // fires a last dataavailable, then onstop -> finishRecording
+  }
+
+  function finishRecording() {
+    const blob = new Blob(rec.chunks, { type: rec.mime.split(';')[0] });
+    const { elapsed, startDate } = rec;
+    cleanupRecorder();
+    updateRecUi('idle');
+    if (!blob.size) return setRecStatus('Nothing was recorded. Please try again.', true);
+    useRecording(blob, elapsed, startDate);
+  }
+
+  function useRecording(blob, elapsedMs, startDate) {
+    const type = (blob.type || 'audio/webm').split(';')[0];
+    const file = new File([blob], `Recording ${fileStamp(startDate)}.${extForMime(type)}`, { type });
+    selectFile(file, { recorded: true, durationSec: elapsedMs / 1000 });
+  }
+
+  function cleanupRecorder() {
+    clearInterval(rec.timer);
+    cancelAnimationFrame(rec.raf);
+    rec.stream?.getTracks().forEach((t) => t.stop());
+    rec.ctx?.close().catch(() => {});
+    rec.wakeLock?.release().catch(() => {});
+    Object.assign(rec, { recorder: null, stream: null, ctx: null, wakeLock: null, chunks: [] });
+  }
+
+  function startMeter() {
+    try {
+      rec.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      rec.ctx.resume().catch(() => {});
+      const analyser = rec.ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      rec.ctx.createMediaStreamSource(rec.stream).connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
+      rec.quietSince = performance.now();
+      const loop = () => {
+        analyser.getFloatTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += v * v;
+        const rms = Math.sqrt(sum / buf.length);
+        $('rec-level').style.transform = `scaleX(${Math.min(1, Math.sqrt(rms) * 2.2)})`;
+        if (rec.recorder?.state === 'recording') {
+          if (rms > 0.004) {
+            rec.quietSince = performance.now();
+            if (rec.warnedQuiet) { rec.warnedQuiet = false; setRecStatus(REC_STATUS.recording); }
+          } else if (!rec.warnedQuiet && performance.now() - rec.quietSince > 8000) {
+            rec.warnedQuiet = true;
+            setRecStatus('We can\'t hear anything. Check the microphone isn\'t muted, or choose another one below.', true);
+          }
+        }
+        rec.raf = requestAnimationFrame(loop);
+      };
+      loop();
+    } catch {
+      // The level meter is a nice-to-have; recording works without it.
+    }
+  }
+
+  async function requestWakeLock() {
+    try { rec.wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported or not allowed */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && rec.recorder && (!rec.wakeLock || rec.wakeLock.released)) requestWakeLock();
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (rec.recorder) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  async function listDevices() {
+    try {
+      const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.label);
+      const select = $('rec-device');
+      const current = rec.stream?.getAudioTracks()[0]?.getSettings().deviceId || select.value;
+      select.replaceChildren(...inputs.map((d) => new Option(d.label, d.deviceId, false, d.deviceId === current)));
+      $('rec-device-field').hidden = inputs.length < 2;
+    } catch {
+      $('rec-device-field').hidden = true;
+    }
+  }
+
+  async function readStoredChunks() {
+    if (!window.indexedDB) return [];
+    return (await mediaTx('readonly', (st) => st.getAll(), 'chunks')) || [];
+  }
+  async function discardStoredChunks() {
+    if (!window.indexedDB) return;
+    try { await mediaTx('readwrite', (st) => st.clear(), 'chunks'); } catch { /* ignore */ }
+  }
+  /** Shows the "recording found" banner if an earlier recording is saved on this device. */
+  async function checkForUnfinishedRecording() {
+    if (rec.recorder) return false;
+    try {
+      const chunks = await readStoredChunks();
+      if (!chunks.length || rec.recorder) { $('rec-recover').hidden = true; return false; }
+      const last = chunks[chunks.length - 1];
+      const when = new Date(chunks[0].at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      $('rec-recover-detail').textContent = `About ${formatDuration(last.elapsed / 1000)}, started ${when}.`;
+      $('rec-recover').hidden = false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  $('rec-recover-yes').addEventListener('click', async () => {
+    const chunks = await readStoredChunks().catch(() => []);
+    if (!chunks.length) { $('rec-recover').hidden = true; return; }
+    const blob = new Blob(chunks.map((c) => c.blob), { type: (chunks[0].mime || 'audio/webm').split(';')[0] });
+    useRecording(blob, chunks[chunks.length - 1].elapsed, new Date(chunks[0].at));
+  });
+  $('rec-recover-no').addEventListener('click', async () => {
+    await discardStoredChunks();
+    $('rec-recover').hidden = true;
+  });
+
+  $('rec-start').addEventListener('click', startRecording);
+  $('rec-pause').addEventListener('click', togglePause);
+  $('rec-stop').addEventListener('click', stopRecording);
 
   // ---------- upload + polling ----------
   $('start-btn').addEventListener('click', startUpload);
@@ -159,6 +442,7 @@
       if (xhr.status >= 200 && xhr.status < 300 && data.jobId) {
         state.jobId = data.jobId;
         saveMedia(data.jobId, state.file);
+        if (state.fileRecorded) discardStoredChunks();
         store(() => localStorage.setItem(STORAGE_KEY, JSON.stringify({ jobId: data.jobId, fileName: state.fileName, startedAt: state.startedAt })));
         setProgress('Preparing audio…', '', null);
         poll();
@@ -271,18 +555,22 @@
   // ---------- recording kept in this browser (IndexedDB), so playback survives a reload ----------
   function openMediaDb() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('transcriber', 1);
-      req.onupgradeneeded = () => req.result.createObjectStore('media');
+      const req = indexedDB.open('transcriber', 2);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('media')) db.createObjectStore('media');
+        if (!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks', { autoIncrement: true });
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
   }
-  async function mediaTx(mode, fn) {
+  async function mediaTx(mode, fn, storeName = 'media') {
     const db = await openMediaDb();
     try {
       return await new Promise((resolve, reject) => {
-        const tx = db.transaction('media', mode);
-        const out = fn(tx.objectStore('media'));
+        const tx = db.transaction(storeName, mode);
+        const out = fn(tx.objectStore(storeName));
         tx.oncomplete = () => resolve(out?.result);
         tx.onerror = tx.onabort = () => reject(tx.error);
       });
@@ -524,11 +812,17 @@
       return;
     }
     if (!state.mediaUrl) state.mediaUrl = URL.createObjectURL(state.file);
-    const el = document.createElement(VIDEO.includes(ext(state.file.name)) ? 'video' : 'audio');
+    const el = document.createElement(isVideoFile(state.file) ? 'video' : 'audio');
     el.controls = true;
     el.preload = 'metadata';
     el.src = state.mediaUrl;
     el.addEventListener('timeupdate', () => highlightAt(el.currentTime * 1000));
+    el.addEventListener('loadedmetadata', () => {
+      if (el.duration !== Infinity) return;
+      // Browser-made recordings don't store their length; jumping far ahead makes the browser work it out.
+      el.addEventListener('durationchange', () => { el.currentTime = 0; }, { once: true });
+      el.currentTime = 1e101;
+    });
     wrap.append(el);
     wrap.hidden = false;
     state.media = el;
@@ -739,5 +1033,7 @@
       startElapsedTimer();
       poll();
     }
+  } else {
+    checkForUnfinishedRecording().then((found) => { if (found) setMode('record'); });
   }
 })();

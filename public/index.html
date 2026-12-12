@@ -41,6 +41,7 @@
         <ul class="ticks">
           <li>Names like Chukwuemeka and Ogbomosho spelt correctly</li>
           <li>Each speaker labelled, with timestamps you can click</li>
+          <li>Upload a file, or record live in your browser</li>
           <li>Recordings of two hours or more</li>
           <li>Download as Word or plain text</li>
         </ul>
@@ -51,9 +52,22 @@
         <section id="upload-view" class="card tool-card" aria-labelledby="tool-title">
           <div class="tool-head">
             <h2 id="tool-title">Transcribe a recording</h2>
-            <p class="muted small">Audio or video, up to 2 hours or more</p>
+            <p class="muted small">Upload a file or record right here</p>
           </div>
 
+          <div id="source-picker">
+          <div class="mode-tabs" role="tablist" aria-label="How to add audio">
+            <button id="mode-upload" class="mode-tab" type="button" role="tab" aria-selected="true" aria-controls="upload-pane">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0-4 4m4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Upload a file
+            </button>
+            <button id="mode-record" class="mode-tab" type="button" role="tab" aria-selected="false" aria-controls="record-pane">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 9a7 7 0 0 1-14 0m7 7v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              Record now
+            </button>
+          </div>
+
+          <div id="upload-pane" role="tabpanel" aria-labelledby="mode-upload">
           <label id="dropzone" class="dropzone" tabindex="0">
             <input id="file-input" type="file" accept=".mp3,.wav,.m4a,.mp4,.aac,.ogg,.opus,.flac,.webm,.mov,.mkv,.wma,.amr,.3gp,audio/*,video/*" hidden />
             <span class="drop-icon" aria-hidden="true">
@@ -62,6 +76,34 @@
             <strong>Drop your file here, or <u>choose a file</u></strong>
             <span class="muted small">MP3, WAV, M4A, MP4, voice notes and other common formats</span>
           </label>
+          </div>
+
+          <div id="record-pane" class="recorder" role="tabpanel" aria-labelledby="mode-record" hidden>
+            <div id="rec-recover" class="rec-recover" hidden>
+              <p class="small"><strong>Unfinished recording found.</strong> <span id="rec-recover-detail" class="muted"></span></p>
+              <div class="rec-recover-actions">
+                <button id="rec-recover-yes" class="btn primary small-btn" type="button">Recover it</button>
+                <button id="rec-recover-no" class="btn ghost small-btn" type="button">Discard</button>
+              </div>
+            </div>
+            <div class="rec-display">
+              <span id="rec-dot" class="rec-dot" aria-hidden="true"></span>
+              <span id="rec-time" class="rec-time" role="timer" aria-live="off">00:00:00</span>
+            </div>
+            <div class="rec-meter" aria-hidden="true"><div id="rec-level" class="rec-level"></div></div>
+            <p id="rec-status" class="rec-status muted small" aria-live="polite">Press record and allow access to your microphone.</p>
+            <div class="rec-controls">
+              <button id="rec-start" class="rec-btn" type="button" aria-label="Start recording"><span class="rec-btn-dot"></span></button>
+              <button id="rec-pause" class="btn" type="button" hidden>Pause</button>
+              <button id="rec-stop" class="btn primary" type="button" hidden>Stop and use recording</button>
+            </div>
+            <div id="rec-device-field" class="rec-device" hidden>
+              <label for="rec-device" class="small muted">Microphone</label>
+              <select id="rec-device"></select>
+            </div>
+            <p class="rec-tip muted small">For a sermon or meeting, place your phone or laptop close to the speaker or the PA speaker. Keep this page open; the recording is saved as you go.</p>
+          </div>
+          </div>
 
           <div id="file-card" class="file-card" hidden>
             <div class="file-icon" aria-hidden="true">
@@ -71,10 +113,13 @@
               <div id="file-name" class="file-name"></div>
               <div id="file-details" class="muted small"></div>
             </div>
+            <a id="file-save" class="btn small-btn" hidden>Save a copy</a>
             <button id="file-clear" class="icon-btn" type="button" aria-label="Remove file">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
             </button>
           </div>
+
+          <div id="file-preview" class="file-preview" hidden></div>
 
           <div class="options">
             <div class="field">
@@ -325,6 +370,10 @@
           <details>
             <summary>What should I put in "Names and special words"?</summary>
             <p>Any names, places, organisations or abbreviations you expect to hear, for example: Oluwaseun Adebayo, Lekki, NYSC, JAMB. We pay extra attention to these and spell them exactly as you typed. Only list words that are actually in the recording.</p>
+          </details>
+          <details>
+            <summary>Can I record straight from my phone or laptop?</summary>
+            <p>Yes. Choose "Record now", allow access to your microphone and press the red button. You can pause and carry on, and the recording is saved on your device as you go, so a dropped connection or a closed tab doesn't lose it. When you stop, you can listen back, save a copy and start the transcription.</p>
           </details>
           <details>
             <summary>How long does it take?</summary>
