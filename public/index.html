@@ -17,7 +17,7 @@
 <body data-view="upload-view">
   <header class="topbar">
     <div class="wrap topbar-inner">
-      <a class="brand" href="#" id="brand-link" aria-label="Verbatim home">
+      <a class="brand" href="/" id="brand-link" aria-label="Verbatim home">
         <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M9 13v6M13 10v12M17 8v16M21 11v10M25 14v4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
         <span>Verbatim</span>
       </a>
@@ -53,6 +53,17 @@
           <div class="tool-head">
             <h2 id="tool-title">Transcribe a recording</h2>
             <p class="muted small">Upload a file or record right here</p>
+          </div>
+
+          <div id="resume-card" class="resume-card" hidden>
+            <div class="resume-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="resume-meta">
+              <div id="resume-title" class="resume-title"></div>
+              <div id="resume-detail" class="resume-detail muted small"></div>
+            </div>
+            <button id="resume-btn" class="btn primary small-btn" type="button">Open</button>
           </div>
 
           <div id="source-picker">
