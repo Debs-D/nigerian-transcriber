@@ -6,7 +6,7 @@ Transcription is done by **AssemblyAI**, using its most accurate model (`assembl
 
 ## Setup
 
-1. Install Node.js 20.12 or newer.
+1. Install Node.js 22.9 or newer.
 2. Create an AssemblyAI API key at https://www.assemblyai.com/app/api-keys.
 3. In this folder:
 
@@ -41,3 +41,15 @@ Transcription is done by **AssemblyAI**, using its most accurate model (`assembl
 - Jobs are saved in `data/jobs/` for 30 days (set `JOB_RETENTION_DAYS` to change this), so restarting the server (or `npm run dev` reloading after a code change) doesn't lose them. Reloading the page during processing picks up where it left off, and reloading after it finishes shows the transcript again. The browser also keeps a copy of the last finished transcript, so it still shows if the server has lost the job. A job that was still uploading when the server restarted has to be uploaded again. The recording itself is kept only in the user's browser (IndexedDB, latest one only), so the player comes back after a reload. If the browser couldn't keep it, the user can add the file again. Transcripts also remain in your AssemblyAI dashboard.
 - Uploaded files (and their compressed copies) are deleted from this server as soon as they have been sent to AssemblyAI.
 - If AssemblyAI renames or retires a model, set `SPEECH_MODELS` in `.env`. If the API rejects the configured models, the app automatically retries with the account's default model.
+
+## Deploying
+
+The app needs a server that stays running and has a disk it can keep files on. That's because uploads can be large, work continues in the background after an upload, and transcripts are saved as files. **Serverless hosts such as Vercel or Netlify Functions won't work**: they limit request bodies to a few MB, freeze background work and discard files.
+
+### Render (recommended)
+1. Push to GitHub, then in Render choose **New > Blueprint** and pick this repository. `render.yaml` sets up a **Starter** web service (always on) in Frankfurt with a 1 GB persistent disk at `/var/data`.
+2. Enter `ASSEMBLYAI_API_KEY` when Render asks for it.
+3. Once it's live, open the `onrender.com` address it gives you. Recording in the browser needs HTTPS, which Render provides.
+
+Every push to `main` redeploys. Transcripts on the disk are kept. `GET /healthz` is the health check.
+
