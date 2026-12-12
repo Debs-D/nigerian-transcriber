@@ -10,7 +10,7 @@
     "dev": "node --watch --env-file-if-exists=.env server.js"
   },
   "engines": {
-    "node": ">=20.12"
+    "node": ">=22.9"
   },
   "dependencies": {
     "docx": "^9.16.0",

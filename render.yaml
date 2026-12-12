@@ -1,0 +1,25 @@
+# Render Blueprint: creates the web service and its persistent disk in one step.
+# In Render: New > Blueprint > pick this repository. You'll be asked for ASSEMBLYAI_API_KEY.
+services:
+  - type: web
+    name: nigerian-transcriber
+    runtime: node
+    plan: starter # paid plans stay on all the time; the free plan sleeps and can't have a disk
+    region: frankfurt # closest Render region to Nigeria
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true # redeploy whenever main changes
+    envVars:
+      - key: ASSEMBLYAI_API_KEY
+        sync: false # entered in the Render dashboard, never stored in the repo
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: JOB_RETENTION_DAYS
+        value: "30"
+    disk:
+      name: transcripts
+      mountPath: /var/data
+      sizeGB: 1

@@ -32,7 +32,9 @@ const MAX_UPLOAD_BYTES = 6 * 1024 ** 3; // 6 GB — enough for a 2-hour HD video
 // How long finished transcripts are kept on the server (and so stay in users' history).
 const RETENTION_DAYS = Number(process.env.JOB_RETENTION_DAYS) || 30;
 const JOB_TTL_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
-const JOBS_DIR = path.join(__dirname, 'data', 'jobs');
+// On a host, point DATA_DIR at a persistent disk so transcripts survive restarts and redeploys.
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
+const JOBS_DIR = path.join(DATA_DIR, 'jobs');
 fs.mkdirSync(JOBS_DIR, { recursive: true });
 
 class HttpError extends Error {
@@ -196,6 +198,9 @@ async function refreshJob(job) {
 
 const app = express();
 app.disable('x-powered-by');
+// Lets the host check the app is up (Render restarts it if this stops answering).
+app.get('/healthz', (_req, res) => res.json({ ok: true, jobs: jobs.size }));
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.post('/api/transcribe', upload.single('file'), (req, res) => {
